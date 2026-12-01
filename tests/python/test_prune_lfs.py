@@ -88,3 +88,24 @@ def test_sweep_stops_cutting_when_its_budget_is_spent(capture):
     lfs, archive = aged(capture)
     prune_lfs.sweep_aged(os.path.dirname(lfs), 1.0, log=quiet, writer=echo_window, budget_s=0.0)
     assert os.path.exists(lfs) and not echo_window.has_window(archive), "the sweep cut a window past its time budget"
+
+
+def test_a_capture_whose_sidecar_is_a_millisecond_older_than_it_is_released(capture):
+    lfs, _ = aged(capture, tx="NIC2", name="NIC2_20261130_120015.lfs")
+    mtime = os.path.getmtime(lfs)
+    os.utime(prune_lfs.sidecar_of(lfs), (mtime - 0.001, mtime - 0.001))
+    ok, why = prune_lfs.classify(lfs, mtime, time.time())
+    assert ok, "a capture was kept although its sidecar is a millisecond older than it: %s" % why
+
+
+def test_a_capture_whose_archive_is_a_millisecond_older_than_it_is_released(capture):
+    lfs, archive = aged(capture, tx="NIC2", name="NIC2_20261130_120015.lfs")
+    mtime = os.path.getmtime(lfs)
+    os.utime(archive, (mtime - 0.001, mtime - 0.001))
+    ok, why = prune_lfs.classify(lfs, mtime, time.time())
+    assert ok, "a capture was kept although its archive is a millisecond older than it: %s" % why
+
+
+def test_the_pruner_says_its_keep_days_override_a_shorter_console_window():
+    note = prune_lfs.keep_window_note(7.0, 12.0)
+    assert "overrides keep_lfs_hours" in note, "the pruner did not say its 7-day floor overrode the console's 12 hours: %r" % note
