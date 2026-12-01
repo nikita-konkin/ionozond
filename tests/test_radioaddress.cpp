@@ -4,46 +4,70 @@
 #include <QProcessEnvironment>
 #include <cstdio>
 
-static bool theRadioAddressAcceptsAnIpv4Address()
+static bool check(bool ok, const char *message)
 {
-    const bool ok = RadioAddress().isValid(QLatin1String("192.168.10.2"));
-    if (!ok) std::printf("FAIL: Valid IPv4 address was not accepted\n");
+    if (!ok) std::printf("FAIL: %s\n", message);
     return ok;
 }
 
-static bool theRadioAddressRejectsMalformedAddresses()
+static bool anIpv4AddressIsAccepted()
 {
-    const RadioAddress validator;
-    const bool ok = !validator.isValid(QLatin1String("192.168.10.300"))
-        && !validator.isValid(QLatin1String("bad host!"));
-    if (!ok) std::printf("FAIL: Malformed radio address was not refused\n");
-    return ok;
+    return check(RadioAddress().isValid(QLatin1String("192.168.10.2")),
+                 "Valid IPv4 address was not accepted");
 }
 
-static bool theRadioAddressAcceptsAnEmptyValue()
+static bool anIpv4AddressWithAnOctetAbove255IsRefused()
 {
-    const bool ok = RadioAddress().isValid(QString());
-    if (!ok) std::printf("FAIL: Empty radio address was not accepted\n");
-    return ok;
+    return check(!RadioAddress().isValid(QLatin1String("192.168.10.300")),
+                 "IPv4 address with octet 300 was not refused");
 }
 
-static bool theSounderEnvironmentSetsRadioAddressOnlyWhenConfigured()
+static bool aHostNameIsAccepted()
 {
-    const QProcessEnvironment unset = sounderEnvironmentWithRadioAddress(
-        QProcessEnvironment(), QString());
-    const QProcessEnvironment set = sounderEnvironmentWithRadioAddress(
-        QProcessEnvironment(), QLatin1String("192.168.10.2"));
-    const bool ok = !unset.contains(QLatin1String("RADIO_ADDR"))
-        && set.value(QLatin1String("RADIO_ADDR")) == QLatin1String("192.168.10.2");
-    if (!ok) std::printf("FAIL: Sounder environment did not conditionally carry RADIO_ADDR\n");
-    return ok;
+    return check(RadioAddress().isValid(QLatin1String("n210-yo.lab")),
+                 "Valid host name was not accepted");
+}
+
+static bool aHostNameWithASpaceIsRefused()
+{
+    return check(!RadioAddress().isValid(QLatin1String("bad host!")),
+                 "Host name with a space was not refused");
+}
+
+static bool anEmptyAddressIsAccepted()
+{
+    return check(RadioAddress().isValid(QString()),
+                 "Empty radio address was not accepted");
+}
+
+static bool theSounderEnvironmentCarriesAConfiguredAddress()
+{
+    return check(sounderEnvironmentWithRadioAddress(QProcessEnvironment(), QLatin1String("10.7.3.41"))
+                     .value(QLatin1String("RADIO_ADDR")) == QLatin1String("10.7.3.41"),
+                 "Sounder environment did not carry the configured RADIO_ADDR");
+}
+
+static bool theSounderEnvironmentLeavesRadioAddrUnsetWhenEmpty()
+{
+    return check(!sounderEnvironmentWithRadioAddress(QProcessEnvironment(), QString())
+                      .contains(QLatin1String("RADIO_ADDR")),
+                 "Sounder environment set RADIO_ADDR although no address was configured");
 }
 
 int main()
 {
-    const bool ipv4 = theRadioAddressAcceptsAnIpv4Address();
-    const bool malformed = theRadioAddressRejectsMalformedAddresses();
-    const bool empty = theRadioAddressAcceptsAnEmptyValue();
-    const bool environment = theSounderEnvironmentSetsRadioAddressOnlyWhenConfigured();
-    return ipv4 && malformed && empty && environment ? 0 : 1;
+    const bool results[] = {
+        anIpv4AddressIsAccepted(),
+        anIpv4AddressWithAnOctetAbove255IsRefused(),
+        aHostNameIsAccepted(),
+        aHostNameWithASpaceIsRefused(),
+        anEmptyAddressIsAccepted(),
+        theSounderEnvironmentCarriesAConfiguredAddress(),
+        theSounderEnvironmentLeavesRadioAddrUnsetWhenEmpty(),
+    };
+    for (bool ok : results)
+        if (!ok)
+            return 1;
+    std::printf("test_radioaddress: all passed\n");
+    return 0;
 }

@@ -3,7 +3,8 @@
 
 #include <QString>
 
-/** Validates an optional USRP IPv4 address or host name. */
+/** The USRP address an operator types into the parameters dialog: an IPv4
+ * address or a host name, or empty to leave the station default in force. */
 class RadioAddress
 {
 public:

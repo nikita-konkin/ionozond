@@ -1,15 +1,12 @@
 #include "radioaddress.h"
 
-#include <QHostAddress>
-#include <QRegExp>
+#include <QRegularExpression>
 
 bool RadioAddress::isValid(const QString &address) const
 {
-    if (address.isEmpty())
-        return true;
-    QHostAddress ip;
-    if (ip.setAddress(address) && ip.protocol() == QAbstractSocket::IPv4Protocol)
-        return true;
-    static const QRegExp host(QLatin1String("^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$"));
-    return host.exactMatch(address);
+    static const QRegularExpression ipv4(QLatin1String(
+        "^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$"));
+    static const QRegularExpression host(QLatin1String(
+        "^(?=.*[A-Za-z])(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$"));
+    return address.isEmpty() || ipv4.match(address).hasMatch() || host.match(address).hasMatch();
 }
