@@ -1,6 +1,7 @@
 #include "../src/archiveday.h"
 
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <cstdio>
@@ -132,9 +133,21 @@ static bool aMissingDirectoryHoldsNothing()
                  "Missing directory did not hold nothing");
 }
 
+static bool aDayWithoutAPathDontReadTheWorkingDirectory()
+{
+    QTemporaryDir dir;
+    put(dir, "NIC3_20261201_131510.lfp", 4000);
+    const QString home = QDir::currentPath();
+    QDir::setCurrent(dir.path());
+    const int found = ArchiveDay(QString(), QDateTime::currentDateTimeUtc()).count();
+    QDir::setCurrent(home);
+    return check(found == 0, "A day without a path read the working directory");
+}
+
 int main()
 {
     const bool results[] = {
+        aDayWithoutAPathDontReadTheWorkingDirectory(),
         soundingsWithASidecarAreCounted(),
         filesOfOtherKindsAreNotCounted(),
         aPartialCaptureIsAFailure(),

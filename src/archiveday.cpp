@@ -13,6 +13,8 @@ QMap<QString, QChar> ArchiveDay::soundings() const
 {
     const QRegularExpression name(QLatin1String("^(.+_\\d{8}_\\d{6})\\.(lfs|lfp|lfs\\.partial)$"));
     QMap<QString, QChar> found;
+    if (m_path.isEmpty())
+        return found;
     const QFileInfoList files = QDir(m_path).entryInfoList(QDir::Files);
     for (const QFileInfo &file : files) {
         const QRegularExpressionMatch match = name.match(file.fileName());

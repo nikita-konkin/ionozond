@@ -184,6 +184,7 @@ void frmMain::RebuildStations(const QString &reason)
     CreateIgAreas();
     CreateSessionRows();
     LoadLatestCaptures();
+    m_report = SounderReport();
     m_chirpLog = LogTail(QDir(getIgDirName()).filePath(QLatin1String("chirp.log")), 1 << 20);
     RefreshStation();
 
@@ -316,10 +317,11 @@ void frmMain::RefreshStation()
     tint(ui->lblShm, shm.stale() > 0 ? 1 : 0);
     const NasCopy nas(m_settings->value(QLatin1String("nas_dest")).toString().trimmed(), dayName);
     const QDateTime synced = nas.last();
-    ui->lblNas->setText(nas.pending(dayPath) < 0 ? QString::fromUtf8("—")
+    const int waiting = nas.pending(dayPath);
+    ui->lblNas->setText(waiting < 0 ? QString::fromUtf8("—")
                         : QString::fromUtf8("копия %1 · ждут\u00a0%2")
                               .arg(synced.isValid() ? synced.toUTC().toString(QLatin1String("hh:mm")) : QString::fromUtf8("—"))
-                              .arg(nas.pending(dayPath)));
+                              .arg(waiting));
     tint(ui->lblNas, nas.behind(dayPath, now) ? 1 : 0);
 }
 
@@ -338,19 +340,19 @@ void frmMain::RefreshClock(const QDateTime &now)
     for (const QTxParams &tx : m_sessionParams) {
         const SessionTimes slot = calcNextSessionTimes(now, tx.rep, tx.chirpt, tx.dur);
         const bool told = m_report.stop(tx.name).isValid() && m_report.stop(tx.name) > now;
-        const QDateTime from = told ? m_report.start(tx.name) : slot.start;
-        const QDateTime to = told ? m_report.stop(tx.name) : slot.stop;
+        const bool ahead = told && m_report.start(tx.name) > now;
+        const QDateTime from = ahead ? m_report.start(tx.name) : slot.start;
         if (from > now && (!start.isValid() || from < start)) {
             next = tx.name;
             start = from;
-            stop = to;
+            stop = ahead ? m_report.stop(tx.name) : slot.stop;
         }
         const QDateTime previous = slot.start.addSecs(-qint64(tx.rep));
         const QString capture = calcIgFileName(root, tx.name, previous);
-        if (told && from <= now && m_report.progress(tx.name) >= 0.0) {
+        if (told && !ahead && m_report.progress(tx.name) >= 0.0) {
             live = tx.name;
-            begun = from;
-            ends = to;
+            begun = m_report.start(tx.name);
+            ends = m_report.stop(tx.name);
         } else if (!told && tx.rep > 0 && now < previous.addSecs(tx.dur) && QFile::exists(capture)
                    && !QFile::exists(lfpPathFor(capture))) {
             live = tx.name;
@@ -370,8 +372,8 @@ void frmMain::RefreshClock(const QDateTime &now)
                                      .arg(m_bands.value(next).isEmpty() ? QString::fromUtf8("—") : m_bands.value(next))
                                      .arg(rate > 0.0 ? QString::fromUtf8("%1\u00a0МС/с").arg(rate) : QString::fromUtf8("—"))
                                      .arg(start.secsTo(stop)));
-    ui->barRecording->setVisible(!live.isEmpty());
-    if (live.isEmpty())
+    ui->barRecording->setVisible(running && !live.isEmpty());
+    if (!running || live.isEmpty())
         return;
     const qint64 span = qMax(Q_INT64_C(1), begun.secsTo(ends));
     const qint64 done = qBound(Q_INT64_C(0), begun.secsTo(now), span);
@@ -981,6 +983,7 @@ void frmMain::seanseStart()
 void frmMain::seanseStop()
 {
     console(QLatin1String("=== STOP ==="), Qt::red);
+    m_report = SounderReport();
 
     /* DSCHIRP_FIX_HARD_KILL: the original sent SIGKILL, which lands in the
      * middle of a sounding and leaves a truncated capture behind. The sounder
