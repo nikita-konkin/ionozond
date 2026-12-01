@@ -28,8 +28,12 @@ What travels, and what does not
         the upload for longer than the repetition period, which is a good
         way to find out that the sounder and the sync are sharing a disk.
 
-Only .h5 is ever deleted locally. The .lfp is 20 MB a day, the console reads
-it, and nothing is gained by making the display depend on the network.
+The .h5 and the .lfp are both deleted locally once the NAS is proven to hold
+them and they are past the keep window: the sidecar is 20 MB a day, and a
+station that hoards it fills the disk the sounder records to. A
+`.lfs.partial` -- a capture the sounder was still writing when it stopped --
+goes after a day without any verification, because nothing will ever finish
+it and `upload()` never copies it anywhere.
 
 Credentials
 -----------
@@ -51,6 +55,12 @@ import time
 # still on the NAS.
 PRODUCTS = ("*.h5", "*.lfp")
 RAW = "*.lfs"
+
+# What may be deleted locally once the NAS is proven to hold it, and how long
+# a capture the sounder stopped writing is kept before it goes unverified.
+PRODUCT_SUFFIXES = (".h5", ".lfp")
+PARTIAL_SUFFIX = ".lfs.partial"
+PARTIAL_KEEP_DAYS = 1.0
 
 
 def read_console_config(path):
@@ -371,6 +381,85 @@ def confirmed_remote(paths, dest, day, ssh, log):
                if os.path.basename(p) not in would_transfer)
 
 
+def aged_files(path, endings, cutoff):
+    """Files directly under `path` ending as asked and written before `cutoff`.
+
+    Unreadable entries are skipped rather than fatal: one file that vanished
+    between the listing and the stat is a race, and a sync that dies on it
+    leaves the day unpruned until someone watches it by hand.
+    """
+    found = []
+    for name in sorted(os.listdir(path)):
+        if not name.endswith(endings):
+            continue
+        full = os.path.join(path, name)
+        try:
+            if os.path.getmtime(full) <= cutoff:
+                found.append(full)
+        except OSError:
+            continue
+    return found
+
+
+def remove_files(files, apply, log):
+    """Delete these files. Returns (deleted, bytes_freed).
+
+    A dry run counts instead, which is what the size and the line owe the
+    operator who asked for it. Sizes are read before the removal, since a
+    freed figure assembled afterwards is a guess.
+    """
+    removed = 0
+    freed = 0
+    for full in files:
+        size = os.path.getsize(full)
+        if apply:
+            try:
+                os.remove(full)
+            except OSError as exc:
+                log("  *** %s: %s" % (os.path.basename(full), exc))
+                continue
+        removed += 1
+        freed += size
+    return removed, freed
+
+
+def prune_products(name, path, dest, ssh, keep_days, apply, log,
+                   verify=confirmed_remote):
+    """Delete one day's .h5 and .lfp that the NAS is proven to hold.
+
+    The same window and the same proof for both: a verified copy is a
+    verified copy, and the .lfp is 20 MB a day of the same disk the sounder
+    records to. Nothing is deleted for a day whose verification failed.
+
+    Returns (deleted, bytes_freed, unverified).
+    """
+    if keep_days < 0:
+        return 0, 0, 0
+    candidates = aged_files(path, PRODUCT_SUFFIXES,
+                            time.time() - keep_days * 86400.0)
+    if not candidates:
+        return 0, 0, 0
+
+    have = verify(candidates, dest, name, ssh, log)
+    removed, freed = remove_files(sorted(have), apply, log)
+    return removed, freed, len(candidates) - len(have)
+
+
+def prune_partials(path, apply, log, keep_days=PARTIAL_KEEP_DAYS):
+    """Delete one day's interrupted captures, which nothing will ever finish.
+
+    A `.lfs.partial` is a capture the sounder stopped writing: no product is
+    derived from it, no run renames it, and `upload()`'s exclude list keeps
+    it off the NAS. So there is nothing to verify it against, and age alone
+    settles it, whatever the product window says.
+
+    Returns (deleted, bytes_freed).
+    """
+    stale = aged_files(path, (PARTIAL_SUFFIX,),
+                       time.time() - keep_days * 86400.0)
+    return remove_files(stale, apply, log)
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -393,10 +482,11 @@ def main():
     ap.add_argument("--include-lfs", action="store_true",
                     help="also upload the 80 MB raw captures")
     ap.add_argument("--keep-h5-days", type=float, default=None,
-                    help="delete local .h5 older than this once the NAS has "
-                         "them, verified by checksum. Negative uploads and "
-                         "deletes nothing. Unset takes nas_keep_h5_days from "
-                         "the dialog, then $NAS_KEEP_H5_DAYS, then -1.")
+                    help="delete local .h5 and .lfp older than this once the "
+                         "NAS has them, verified by checksum. Negative prunes "
+                         "no product; .lfs.partial goes after a day either "
+                         "way. Unset takes nas_keep_h5_days from the dialog, "
+                         "then $NAS_KEEP_H5_DAYS, then -1.")
     ap.add_argument("--bwlimit", type=int, default=0,
                     help="KB/s ceiling for the transfer. Worth setting: the "
                          "sounder and rsync share one disk and one NIC.")
@@ -468,8 +558,10 @@ def main():
     if opts.bwlimit:
         log("  bandwidth  %d KB/s" % opts.bwlimit)
     if opts.keep_h5_days >= 0:
-        log("  local .h5  deleted past %.1f days, once verified on the NAS"
+        log("  prune      .h5 and .lfp past %.1f days, verified on the NAS"
             % opts.keep_h5_days)
+    log("  partials   %s past %.0f day(s)"
+        % (PARTIAL_SUFFIX, PARTIAL_KEEP_DAYS))
     log("")
 
     # Checked before the first byte moves: writing a day of archives onto the
@@ -506,61 +598,50 @@ def main():
             % (failed, len(days)))
         return 1
 
-    if opts.keep_h5_days < 0:
-        log("")
-        log("  uploaded %d day(s). No local deletion was asked for." % uploaded)
-        return 0
-
     # ---- delete what the NAS has ------------------------------------------
-    cutoff = time.time() - opts.keep_h5_days * 86400.0
     removed = 0
     freed = 0
+    partials = 0
+    partial_freed = 0
     unverified = 0
     log("")
     for name, path in days:
-        candidates = []
-        for fname in sorted(os.listdir(path)):
-            if not fname.endswith(".h5"):
-                continue
-            full = os.path.join(path, fname)
-            try:
-                if os.path.getmtime(full) > cutoff:
-                    continue
-            except OSError:
-                continue
-            candidates.append(full)
-        if not candidates:
-            continue
-
-        ok = confirmed_remote(candidates, opts.dest, name, ssh, log)
-        unverified += len(candidates) - len(ok)
-        day_removed = 0
-        day_freed = 0
-        for full in sorted(ok):
-            size = os.path.getsize(full)      # asked for before, not after
-            if opts.apply:
-                try:
-                    os.remove(full)
-                except OSError as exc:
-                    log("  *** %s: %s" % (os.path.basename(full), exc))
-                    continue
-            day_removed += 1
-            day_freed += size
+        day_removed, day_freed, day_unverified = prune_products(
+            name, path, opts.dest, ssh, opts.keep_h5_days, opts.apply, log)
+        day_partials, day_partial_freed = prune_partials(path, opts.apply, log)
         removed += day_removed
         freed += day_freed
+        partials += day_partials
+        partial_freed += day_partial_freed
+        unverified += day_unverified
+
+        gone = []
         if day_removed:
-            log("  %s  %d archive(s) %s, %.1f MB"
-                % (name, day_removed,
+            gone.append("%d archive(s)" % day_removed)
+        if day_partials:
+            gone.append("%d partial(s)" % day_partials)
+        if gone:
+            log("  %s  %s %s, %.1f MB"
+                % (name, " and ".join(gone),
                    "deleted" if opts.apply else "would delete",
-                   day_freed / 1e6))
+                   (day_freed + day_partial_freed) / 1e6))
 
     log("")
-    log("  %s %d archive(s), %.2f GB"
-        % ("deleted" if opts.apply else "would delete", removed, freed / 1e9))
+    if removed:
+        log("  %s %d archive(s), %.2f GB"
+            % ("deleted" if opts.apply else "would delete", removed,
+               freed / 1e9))
+    if partials:
+        log("  %s %d stale %s, %.1f MB"
+            % ("deleted" if opts.apply else "would delete", partials,
+               PARTIAL_SUFFIX, partial_freed / 1e6))
+    if opts.keep_h5_days < 0:
+        log("  uploaded %d day(s). No local product was pruned, and no keep "
+            "window is set." % uploaded)
     if unverified:
         log("  %d were past the window but not verified on the NAS, and stay."
             % unverified)
-    if not opts.apply and removed:
+    if not opts.apply and (removed or partials):
         log("")
         log("  Nothing was deleted. Re-run with --apply.")
     return 0
