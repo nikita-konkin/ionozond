@@ -103,6 +103,13 @@ g++ $CXXFLAGS $QT_INC -I"$SRC/src" -o "$BUILD/test_live" \
 QT_QPA_PLATFORM=offscreen "$BUILD/test_live" "$CAP" "$BUILD" || rc=1
 
 echo
+echo "=== test_radioaddress ==="
+g++ $CXXFLAGS $QT_INC -I"$SRC/src" -o "$BUILD/test_radioaddress" \
+    "$SRC/tests/test_radioaddress.cpp" "$SRC/src/radioaddress.cpp" \
+    "$SRC/src/sounderenvironment.cpp" $QT_LIB || exit 1
+"$BUILD/test_radioaddress" || rc=1
+
+echo
 echo "=== test_schedulecheck (collisions and values the sounder cannot take) ==="
 g++ $CXXFLAGS $QT_INC -o "$BUILD/test_schedulecheck" \
     "$SRC/tests/test_schedulecheck.cpp" "$SRC/src/schedulecheck.cpp" \

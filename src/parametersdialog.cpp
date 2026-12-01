@@ -4,6 +4,7 @@
 #include "ui_parametersdialog.h"
 
 #include "common.h"
+#include "radioaddress.h"
 
 #include <QFileDialog>
 #include <QFileInfo>
@@ -71,6 +72,7 @@ void ParametersDialog::ReadSettings()
                         m_settings->value(QLatin1String("sample_rate_index")).toInt());
     SetParamsToComboBox(ui->cmbFftCount, FFT_COUNT_LIST(),
                         m_settings->value(QLatin1String("fft_count_index")).toInt());
+    ui->edtRadioAddr->setText(m_settings->value(QLatin1String("radio_addr")).toString());
     ui->cmbReceiver->setCurrentIndex(
         m_settings->value(QLatin1String("receiver_backend"),
                           ui->cmbReceiver->count() - 1).toInt());
@@ -226,6 +228,7 @@ void ParametersDialog::WriteSettings()
     m_settings->setValue(QLatin1String("sample_rate_index"), ui->cmbSampleRate->currentIndex());
     m_settings->setValue(QLatin1String("sample_rate"), ui->cmbSampleRate->currentText());
     m_settings->setValue(QLatin1String("fft_count_index"), ui->cmbFftCount->currentIndex());
+    m_settings->setValue(QLatin1String("radio_addr"), ui->edtRadioAddr->text().trimmed());
     m_settings->setValue(QLatin1String("receiver_backend"),
                          ui->cmbReceiver->currentIndex());
     m_settings->setValue(QLatin1String("ig_vertical_scale_index"),
@@ -394,6 +397,12 @@ void ParametersDialog::on_btbOkCancel_accepted()
      * accept otherwise, showing "<file> не существует". Reproduced, because
      * driving the original showed it is what blocks a session from starting.
      */
+    const QString radioAddress = ui->edtRadioAddr->text().trimmed();
+    if (!RadioAddress().isValid(radioAddress)) {
+        QMessageBox::critical(this, tr("Parameters"), tr("Invalid USRP address"));
+        return;
+    }
+
     const QString soundApp = ui->edtSoundApp->text();
     const QString config   = ui->edtPyConfig->text();
     const QString igDir    = ui->edtIGDir->text();

@@ -159,8 +159,9 @@ Two ways to run it, never both at once, since both open the same radio:
 
 The parameters dialog's *Приёмник* chooses the radio for a console launch.
 `tools/sounder.sh` gets the choice as `SOUNDER_RECEIVER` and turns it into
-arguments; the radio's address always comes from `RADIO_ADDR` and `JUMBO` in
-`/etc/default/ionozond`. The service ignores the dialog and runs what that file
+arguments; `RADIO_ADDR` and `JUMBO` come from `/etc/default/ionozond`. The
+console USRP address field overrides `RADIO_ADDR` when non-empty; an empty
+field leaves the station default in effect. The service ignores the dialog and runs what that file
 says.
 
 | Choice | Arguments | Time from |

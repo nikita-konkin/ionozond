@@ -22,6 +22,7 @@
 #include <QSet>
 #include <QMessageBox>
 #include <QProcessEnvironment>
+#include "sounderenvironment.h"
 #include <QSizePolicy>
 #include <QTextCursor>
 #include <QTextEdit>
@@ -818,8 +819,8 @@ void frmMain::seanseStart()
 
         /* The receiver chosen in the parameters dialog, in the order of its
          * combo box. sounder.sh turns the name into arguments and takes the
-         * radio's address from the station's own settings; the last entry,
-         * and a console that never chose, leave those settings to stand. */
+         * radio's address from the station default unless the operator set
+         * an address in the dialog; the last receiver leaves the defaults. */
         const QStringList receivers = QStringList()
             << QLatin1String("hackrf") << QLatin1String("n210")
             << QLatin1String("n210-gpsdo") << QLatin1String("hackrf-usrp-time");
@@ -828,6 +829,8 @@ void frmMain::seanseStart()
                           receivers.value(m_settings->value(
                               QLatin1String("receiver_backend"),
                               receivers.size()).toInt()));
+        sounderEnv = sounderEnvironmentWithRadioAddress(sounderEnv,
+            m_settings->value(QLatin1String("radio_addr")).toString().trimmed());
         m_soundProcess->setProcessEnvironment(sounderEnv);
 
         m_soundProcess->start(m_soundAppFileName, args);
