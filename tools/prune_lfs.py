@@ -66,6 +66,13 @@ NO_WINDOW = "no echo window in the .h5"
 # left over waits for the next sweep, or for the timer, which has no budget.
 BACKFILL_BUDGET_S = 15.0
 
+# A derived product written this many seconds before the capture still counts
+# as current, not stale. Restores and bulk rebuilds write the sidecar and the
+# archive a heartbeat before the capture -- 666's Oct-18 backfill left the
+# .lfp a millisecond older than its .lfs -- which is not the re-capture the
+# "older than the capture" check is hunting for.
+MTIME_SLACK_S = 2.0
+
 
 def sidecar_of(lfs):
     return os.path.splitext(lfs)[0] + ".lfp"
@@ -176,13 +183,13 @@ def classify(lfs, mtime, keep_before, window=False):
     side = sidecar_of(lfs)
     if not os.path.exists(side):
         return False, "no .lfp"
-    if os.path.getmtime(side) < mtime:
+    if os.path.getmtime(side) < mtime - MTIME_SLACK_S:
         return False, ".lfp older than the capture"
 
     arc = archive_of(lfs)
     if arc is None:
         return False, "no .h5 archive"
-    if os.path.getmtime(arc) < mtime:
+    if os.path.getmtime(arc) < mtime - MTIME_SLACK_S:
         return False, ".h5 older than the capture"
     sound, why = archive_is_sound(arc)
     if not sound:
@@ -254,6 +261,51 @@ def sweep_aged(root, keep_hours, log=None, apply=True, writer=None,
     return removed, freed
 
 
+def console_keep_hours(config_path):
+    """keep_lfs_hours from the console's generated chirp_config.py, or None.
+
+    Parsed, never executed, the way nas_sync.read_console_config reads it.
+    The sounder read the same file, so the pruner's idea of the console's
+    window cannot drift from the sounder's.
+    """
+    import ast
+    try:
+        with open(config_path, "r", encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), filename=config_path)
+    except (IOError, OSError, SyntaxError):
+        return None
+    for node in tree.body:
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+            continue
+        target = node.targets[0]
+        if not isinstance(target, ast.Name) or target.id != "keep_lfs_hours":
+            continue
+        try:
+            return float(ast.literal_eval(node.value))
+        except (ValueError, SyntaxError, TypeError):
+            return None
+    return None
+
+
+def keep_window_note(keep_days, keep_hours):
+    """Which retention setting governs this run, or None.
+
+    keep_lfs_hours drives the sounder's own sweep; --keep-days (PRUNE_KEEP_DAYS)
+    is the floor this pruner enforces. They are two windows on the same
+    captures, so say which one actually keeps a capture the longer.
+    """
+    if not keep_hours:
+        return None
+    days = keep_hours / 24.0
+    if days > keep_days:
+        return ("keep_lfs_hours %.1f h (%.2f d) is longer than --keep-days "
+                "%.1f d, so the console's window governs"
+                % (keep_hours, days, keep_days))
+    return ("--keep-days %.1f d overrides keep_lfs_hours %.1f h (%.2f d): "
+            "captures are kept %.1f days, not %.1f h"
+            % (keep_days, keep_hours, days, keep_days, keep_hours))
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -292,6 +344,10 @@ def main():
     print("=" * 68)
     print("  disk    %.1f GB free of %.1f GB" % (free_gb, usage.total / 1e9))
     print("  keep    everything from the last %.1f days" % opts.keep_days)
+    note = keep_window_note(opts.keep_days, console_keep_hours(
+        os.environ.get("IONOZOND_CONFIG", os.path.expanduser("~/chirp_config.py"))))
+    if note:
+        print("  keep    %s" % note)
     if want_gb > 0:
         print("  target  %.1f GB free" % want_gb)
     else:
