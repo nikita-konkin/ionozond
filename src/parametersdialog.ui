@@ -77,63 +77,63 @@ As configured -- SOUNDER_ARGS and RADIO_ADDR from /etc/default/ionozond.</string
         <item><property name="text"><string>As configured (/etc/default/ionozond)</string></property></item>
        </widget></item>
 
-       <item row="7" column="0"><widget class="QLabel" name="lblRadioAddr">
-        <property name="text"><string>USRP address:</string></property></widget></item>
-       <item row="7" column="1"><widget class="QLineEdit" name="edtRadioAddr">
-        <property name="toolTip"><string>USRP IP address or host name. Leave empty to use the station default from /etc/default/ionozond.</string></property></widget></item>
+       <item row="8" column="0"><widget class="QLabel" name="lblRadioAddr">
+        <property name="text"><string>Адрес USRP:</string></property></widget></item>
+       <item row="8" column="1"><widget class="QLineEdit" name="edtRadioAddr">
+        <property name="toolTip"><string>IP address or host name of the USRP. Empty uses RADIO_ADDR from /etc/default/ionozond.</string></property></widget></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblNtpServerName">
+       <item row="9" column="0"><widget class="QLabel" name="lblNtpServerName">
         <property name="enabled"><bool>false</bool></property>
         <property name="text"><string>    ntp-сервер:</string></property></widget></item>
-       <item row="18" column="1"><widget class="QLineEdit" name="edtNtpServerName">
+       <item row="9" column="1"><widget class="QLineEdit" name="edtNtpServerName">
         <property name="enabled"><bool>false</bool></property></widget></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblColors">
+       <item row="10" column="0"><widget class="QLabel" name="lblColors">
         <property name="text"><string>&lt;b&gt;Цветовая схема&lt;/b&gt;</string></property></widget></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblIgColormap">
+       <item row="11" column="0"><widget class="QLabel" name="lblIgColormap">
         <property name="text"><string>Цвета:</string></property></widget></item>
-       <item row="18" column="1"><widget class="QImageComboBox" name="cmbIgColormap"/></item>
+       <item row="11" column="1"><widget class="QImageComboBox" name="cmbIgColormap"/></item>
 
-       <item row="18" column="0"><widget class="QCheckBox" name="chbColorGradient">
+       <item row="12" column="0"><widget class="QCheckBox" name="chbColorGradient">
         <property name="text"><string>Градиент</string></property></widget></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblIg">
+       <item row="13" column="0"><widget class="QLabel" name="lblIg">
         <property name="text"><string>&lt;b&gt;Ионограмма&lt;/b&gt;</string></property></widget></item>
-       <item row="18" column="2"><widget class="QCheckBox" name="chbDirectSignalCutting">
+       <item row="13" column="2"><widget class="QCheckBox" name="chbDirectSignalCutting">
         <property name="styleSheet"><string notr="true">font-weight: bold;</string></property>
         <property name="text"><string>Вырезание прямого сигнала</string></property></widget></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblIgVerticalScale">
+       <item row="14" column="0"><widget class="QLabel" name="lblIgVerticalScale">
         <property name="text"><string>Вертикальная шкала:</string></property></widget></item>
-       <item row="18" column="1"><widget class="QComboBox" name="cmbIgVerticalScale"/></item>
-       <item row="18" column="2"><widget class="QLabel" name="lblLfsrPolynomeDegree">
+       <item row="14" column="1"><widget class="QComboBox" name="cmbIgVerticalScale"/></item>
+       <item row="14" column="2"><widget class="QLabel" name="lblLfsrPolynomeDegree">
         <property name="text"><string>степень порождающего многочлена
 m-последовательности:</string></property></widget></item>
-       <item row="18" column="3"><widget class="QLineEdit" name="edtLfsrPolynomeDegree"/></item>
+       <item row="14" column="3"><widget class="QLineEdit" name="edtLfsrPolynomeDegree"/></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblIgListCount">
+       <item row="15" column="0"><widget class="QLabel" name="lblIgListCount">
         <property name="text"><string>Количество в ленте:</string></property></widget></item>
-       <item row="18" column="1"><widget class="QComboBox" name="cmbIgListCount"/></item>
-       <item row="18" column="2"><widget class="QLabel" name="lblImpulseLength">
+       <item row="15" column="1"><widget class="QComboBox" name="cmbIgListCount"/></item>
+       <item row="15" column="2"><widget class="QLabel" name="lblImpulseLength">
         <property name="text"><string>длительность импульса (мс):</string></property></widget></item>
-       <item row="18" column="3"><widget class="QLineEdit" name="edtImpulseLength"/></item>
+       <item row="15" column="3"><widget class="QLineEdit" name="edtImpulseLength"/></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblObjFilter">
+       <item row="16" column="0"><widget class="QLabel" name="lblObjFilter">
         <property name="text"><string>&lt;b&gt;Очистка ионограммы&lt;/b&gt;</string></property>
         <property name="toolTip"><string>Точка сохраняется, только если внутри окна вокруг неё
 светится не меньше заданного числа соседей. Больше порог -- чище фон,
 но слабый след пропадает вместе с помехой.</string></property></widget></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblObjSizeH">
+       <item row="17" column="0"><widget class="QLabel" name="lblObjSizeH">
         <property name="text"><string>окно очистки (спектров):</string></property></widget></item>
-       <item row="18" column="1"><widget class="QSpinBox" name="spbObjSizeH">
+       <item row="17" column="1"><widget class="QSpinBox" name="spbObjSizeH">
         <property name="minimum"><number>1</number></property>
         <property name="maximum"><number>51</number></property>
         <property name="singleStep"><number>2</number></property></widget></item>
-       <item row="18" column="2"><widget class="QLabel" name="lblObjSizeV">
+       <item row="17" column="2"><widget class="QLabel" name="lblObjSizeV">
         <property name="text"><string>по задержке (строк):</string></property></widget></item>
-       <item row="18" column="3"><widget class="QSpinBox" name="spbObjSizeV">
+       <item row="17" column="3"><widget class="QSpinBox" name="spbObjSizeV">
         <property name="minimum"><number>1</number></property>
         <property name="maximum"><number>51</number></property>
         <property name="singleStep"><number>2</number></property></widget></item>
@@ -149,7 +149,7 @@ m-последовательности:</string></property></widget></item>
         <property name="styleSheet"><string notr="true">color: #808080;</string></property>
         <property name="text"><string/></property></widget></item>
 
-       <item row="18" column="0"><widget class="QLabel" name="lblIonoPad">
+       <item row="19" column="0"><widget class="QLabel" name="lblIonoPad">
         <property name="text"><string>детализация по задержке:</string></property>
         <property name="toolTip"><string>Дополнение нулями: каждый спектр считается в N раз подробнее
 по задержке. Разрешение от этого не растёт - след остаётся той же
@@ -157,15 +157,15 @@ m-последовательности:</string></property></widget></item>
 
 Меняет только изображение: LUF, MUF, SNR, ПЗМ и архив .h5
 остаются прежними. Действует на новые сеансы.</string></property></widget></item>
-       <item row="18" column="1"><widget class="QComboBox" name="cmbIonoPad"/></item>
-       <item row="18" column="2"><widget class="QLabel" name="lblIonoOverlap">
+       <item row="19" column="1"><widget class="QComboBox" name="cmbIonoPad"/></item>
+       <item row="19" column="2"><widget class="QLabel" name="lblIonoOverlap">
         <property name="text"><string>по частоте:</string></property>
         <property name="toolTip"><string>Перекрытие окон: N спектров на одно окно анализа, изображение
 в N раз подробнее по частоте. Только изображение; время обработки
 растёт примерно в N раз.</string></property></widget></item>
-       <item row="18" column="3"><widget class="QComboBox" name="cmbIonoOverlap"/></item>
+       <item row="19" column="3"><widget class="QComboBox" name="cmbIonoOverlap"/></item>
 
-       <item row="19" column="0" colspan="5"><widget class="QCheckBox" name="chbLiveIonogram">
+       <item row="20" column="0" colspan="5"><widget class="QCheckBox" name="chbLiveIonogram">
         <property name="text"><string>Строить ионограмму во время приёма</string></property>
         <property name="toolTip"><string>Текущая ионограмма заполняется слева направо по мере записи,
 пунктир отмечает частоту, до которой дошла развёртка. Когда
@@ -174,29 +174,29 @@ m-последовательности:</string></property></widget></item>
 Это несколько БПФ раз в две секунды. Если при включённой галочке
 зондировщик начнёт сообщать о потерянных пакетах, выключите.</string></property></widget></item>
 
-       <item row="20" column="0"><widget class="QLabel" name="lblFormats">
+       <item row="21" column="0"><widget class="QLabel" name="lblFormats">
         <property name="text"><string>&lt;b&gt;Сохранение данных&lt;/b&gt;</string></property></widget></item>
 
-       <item row="21" column="0" colspan="2"><widget class="QCheckBox" name="chbH5Archive">
+       <item row="22" column="0" colspan="2"><widget class="QCheckBox" name="chbH5Archive">
         <property name="text"><string>Архив .h5 (формат chirpsounder2)</string></property>
         <property name="toolTip"><string>Около 2,8 МБ на зондирование: спектрограмма 0-8000 км
 и окно эха -- комплексный сигнал вокруг эхо-сигналов, с допплером,
 замираниями и фазой. Читается ionograms-handler без преобразований.</string></property></widget></item>
-       <item row="21" column="2" colspan="3"><widget class="QCheckBox" name="chbSaveRawVoltage">
+       <item row="22" column="2" colspan="3"><widget class="QCheckBox" name="chbSaveRawVoltage">
         <property name="text"><string>Полный сигнал z в архиве .h5</string></property>
         <property name="toolTip"><string>Около 69 МБ на зондирование: весь комплексный сигнал
 записи, отсчёт в отсчёт, вместо окна эха. Архив .h5 тогда
 полностью заменяет запись .lfs.</string></property></widget></item>
 
-       <item row="22" column="0" colspan="2"><widget class="QCheckBox" name="chbKeepLfs">
+       <item row="23" column="0" colspan="2"><widget class="QCheckBox" name="chbKeepLfs">
         <property name="text"><string>Хранить исходные записи .lfs</string></property>
         <property name="toolTip"><string>80 МБ на зондирование, 23 ГБ в сутки при периоде 300 с.
 Без галочки запись удаляется сразу после того, как архив .h5
 записан и проверен на чтение. Только по .lfs можно пересчитать
 ионограмму с другим числом точек БПФ.</string></property></widget></item>
-       <item row="22" column="2"><widget class="QLabel" name="lblKeepLfsHours">
+       <item row="23" column="2"><widget class="QLabel" name="lblKeepLfsHours">
         <property name="text"><string>глубина хранения (ч):</string></property></widget></item>
-       <item row="22" column="3"><widget class="QSpinBox" name="spbKeepLfsHours">
+       <item row="23" column="3"><widget class="QSpinBox" name="spbKeepLfsHours">
         <property name="minimum"><number>0</number></property>
         <property name="maximum"><number>720</number></property>
         <property name="singleStep"><number>6</number></property>
@@ -205,18 +205,18 @@ m-последовательности:</string></property></widget></item>
 Удаление идёт между зондированиями и только при исправном
 архиве .h5. Ноль -- хранить бессрочно.</string></property></widget></item>
 
-       <item row="23" column="0"><widget class="QLabel" name="lblNasDir">
+       <item row="24" column="0"><widget class="QLabel" name="lblNasDir">
         <property name="text"><string>Каталог на NAS:</string></property>
         <property name="toolTip"><string>Смонтированная сетевая папка, например
 /mnt/ionozond_16tb/ionozond. Туда копируются .h5 и .lfp;
 пусто -- выгрузка отключена.</string></property></widget></item>
-       <item row="23" column="1" colspan="3"><widget class="QLineEdit" name="edtNasDir"/></item>
-       <item row="23" column="4"><widget class="QPushButton" name="btnNasDir">
+       <item row="24" column="1" colspan="3"><widget class="QLineEdit" name="edtNasDir"/></item>
+       <item row="24" column="4"><widget class="QPushButton" name="btnNasDir">
         <property name="text"><string>Обзор...</string></property></widget></item>
 
-       <item row="24" column="0"><widget class="QLabel" name="lblNasKeepH5">
+       <item row="25" column="0"><widget class="QLabel" name="lblNasKeepH5">
         <property name="text"><string>хранить .h5 локально (сут):</string></property></widget></item>
-       <item row="24" column="1"><widget class="QSpinBox" name="spbNasKeepH5">
+       <item row="25" column="1"><widget class="QSpinBox" name="spbNasKeepH5">
         <property name="minimum"><number>-1</number></property>
         <property name="maximum"><number>3650</number></property>
         <property name="specialValueText"><string>не удалять</string></property>
@@ -224,12 +224,12 @@ m-последовательности:</string></property></widget></item>
 после того, как rsync подтвердит по контрольной сумме, что
 на NAS лежат те же байты. -1 -- не удалять никогда.</string></property></widget></item>
 
-       <item row="25" column="0" colspan="5"><widget class="QLabel" name="lblFormatsHint">
+       <item row="26" column="0" colspan="5"><widget class="QLabel" name="lblFormatsHint">
         <property name="styleSheet"><string notr="true">color: #808080;</string></property>
         <property name="text"><string/></property>
         <property name="wordWrap"><bool>true</bool></property></widget></item>
 
-       <item row="26" column="0" colspan="5">
+       <item row="27" column="0" colspan="5">
         <spacer name="vspBase">
          <property name="orientation"><enum>Qt::Vertical</enum></property>
          <property name="sizeHint" stdset="0"><size><width>20</width><height>10</height></size></property>
@@ -277,10 +277,10 @@ m-последовательности:</string></property></widget></item>
        <item row="7" column="1"><widget class="QSpinBox" name="spbPdpVarTimeBand">
         <property name="maximum"><number>1440</number></property></widget></item>
 
-       <item row="18" column="0" colspan="2"><widget class="QCheckBox" name="chbPdpAutoMax">
+       <item row="8" column="0" colspan="2"><widget class="QCheckBox" name="chbPdpAutoMax">
         <property name="text"><string>автоматическое определение максимума</string></property></widget></item>
 
-       <item row="18" column="0" colspan="2">
+       <item row="9" column="0" colspan="2">
         <spacer name="vspVar">
          <property name="orientation"><enum>Qt::Vertical</enum></property>
          <property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property>
