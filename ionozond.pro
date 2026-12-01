@@ -5,7 +5,7 @@
 # This tree targets Qt 5.15 + Qwt 6.1 on Linux; see NOTES.md.
 #-------------------------------------------------
 
-QT       += core gui widgets
+QT       += core gui widgets network
 
 TARGET   = ionozond
 TEMPLATE = app
@@ -64,6 +64,11 @@ SOURCES += \
     src/scheduledialog.cpp \
     src/unitlist.cpp \
     src/unitstatus.cpp \
+    src/sounderenvfile.cpp \
+    src/stationunits.cpp \
+    src/agentconfig.cpp \
+    src/sitereport.cpp \
+    src/remotecontrol.cpp \
     src/frmmain.cpp
 
 HEADERS += \
@@ -105,6 +110,11 @@ HEADERS += \
     src/scheduledialog.h \
     src/unitlist.h \
     src/unitstatus.h \
+    src/sounderenvfile.h \
+    src/stationunits.h \
+    src/agentconfig.h \
+    src/sitereport.h \
+    src/remotecontrol.h \
     src/frmmain.h
 
 FORMS += \
