@@ -432,6 +432,7 @@ void frmMain::StartServices()
                                             << QLatin1String("--no-legend") << patterns);
     m_unitShowProcess->start(QLatin1String("systemctl"),
                              QStringList() << QLatin1String("show")
+                                           << QLatin1String("--timestamp=unix")
                                            << QLatin1String("-p")
                                            << QLatin1String("Id,ActiveState,SubState,Result,UnitFileState,"
                                                             "LastTriggerUSec,NextElapseUSecRealtime,"

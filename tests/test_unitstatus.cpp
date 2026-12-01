@@ -31,8 +31,8 @@ static bool aRunningServiceIsShownAsWorking()
         "ActiveState=active\n"
         "SubState=running\n"
         "UnitFileState=enabled\n"
-        "ActiveEnterTimestamp=Tue 2026-11-24 00:56:01 MSK\n"
-        "InactiveEnterTimestamp=Tue 2026-11-24 00:56:01 MSK\n"
+        "ActiveEnterTimestamp=@1795470961\n"
+        "InactiveEnterTimestamp=@1795470961\n"
         "Result=success\n"),
         list, now());
     const QList<UnitRow> rows = status.rows();
@@ -50,13 +50,13 @@ static bool aWaitingTimerShowsItsLastRunAndNext()
         "SubState=waiting\n"
         "UnitFileState=enabled\n"
         "Unit=chirp-archive-sync.service\n"
-        "NextElapseUSecRealtime=Wed 2026-12-02 05:00:00 MSK\n"
-        "LastTriggerUSec=Wed 2026-12-02 00:13:50 MSK\n"
+        "NextElapseUSecRealtime=@1796176800\n"
+        "LastTriggerUSec=@1796159630\n"
         "Result=success\n"),
         list, now());
     const QList<UnitRow> rows = status.rows();
     const UnitRow *row = find(rows, QLatin1String("chirp-archive-sync"));
-    return check(row && row->text == QString::fromUtf8("⏱ 00:13 ✓ · след. 05:00"),
+    return check(row && row->text == QString::fromUtf8("⏱ 21:13 ✓ · след. 02:00"),
                  "Waiting timer did not show its last run and next");
 }
 
@@ -69,7 +69,7 @@ static bool aFailedServiceShowsItsFailureDate()
         "SubState=failed\n"
         "UnitFileState=enabled\n"
         "ActiveEnterTimestamp=\n"
-        "InactiveEnterTimestamp=Thu 2026-11-18 09:27:20 MSK\n"
+        "InactiveEnterTimestamp=@1794983240\n"
         "Result=exit-code\n"),
         list, now());
     const QList<UnitRow> rows = status.rows();
@@ -87,7 +87,7 @@ static bool aFailedServiceIsRed()
         "SubState=failed\n"
         "UnitFileState=enabled\n"
         "ActiveEnterTimestamp=\n"
-        "InactiveEnterTimestamp=Thu 2026-11-18 09:27:20 MSK\n"
+        "InactiveEnterTimestamp=@1794983240\n"
         "Result=exit-code\n"),
         list, now());
     const QList<UnitRow> rows = status.rows();
@@ -105,7 +105,7 @@ static bool aTimerWhoseServiceFailedIsRed()
         "UnitFileState=enabled\n"
         "Unit=ionozond-nas.service\n"
         "NextElapseUSecRealtime=\n"
-        "LastTriggerUSec=Wed 2026-12-02 00:09:49 MSK\n"
+        "LastTriggerUSec=@1796159389\n"
         "Result=success\n"
         "\n"
         "Id=ionozond-nas.service\n"
@@ -113,12 +113,12 @@ static bool aTimerWhoseServiceFailedIsRed()
         "SubState=failed\n"
         "UnitFileState=static\n"
         "ActiveEnterTimestamp=\n"
-        "InactiveEnterTimestamp=Wed 2026-12-02 00:10:30 MSK\n"
+        "InactiveEnterTimestamp=@1796159430\n"
         "Result=exit-code\n"),
         list, now());
     const QList<UnitRow> rows = status.rows();
     const UnitRow *row = find(rows, QLatin1String("ionozond-nas"));
-    return check(row && row->text == QString::fromUtf8("⏱ 00:09 ✗ · след. —") && row->level == 2,
+    return check(row && row->text == QString::fromUtf8("⏱ 21:09 ✗ · след. —") && row->level == 2,
                  "Timer whose service failed was not shown red as failed");
 }
 
@@ -141,8 +141,8 @@ static bool anOverdueTimerIsYellow()
         "SubState=waiting\n"
         "UnitFileState=enabled\n"
         "Unit=chirp-archive-sync.service\n"
-        "NextElapseUSecRealtime=Wed 2026-12-02 00:19:01 MSK\n"
-        "LastTriggerUSec=Wed 2026-12-02 00:13:50 MSK\n"
+        "NextElapseUSecRealtime=@1796159941\n"
+        "LastTriggerUSec=@1796159630\n"
         "Result=success\n"),
         list, now());
     const QList<UnitRow> rows = status.rows();
@@ -159,7 +159,7 @@ static bool aStaticServiceIsShownThroughItsTimer()
         "SubState=start\n"
         "UnitFileState=static\n"
         "ActiveEnterTimestamp=\n"
-        "InactiveEnterTimestamp=Tue 2026-12-01 23:10:29 MSK\n"
+        "InactiveEnterTimestamp=@1796155829\n"
         "Result=success\n"
         "\n"
         "Id=ionozond-nas.timer\n"
@@ -168,12 +168,12 @@ static bool aStaticServiceIsShownThroughItsTimer()
         "UnitFileState=enabled\n"
         "Unit=ionozond-nas.service\n"
         "NextElapseUSecRealtime=\n"
-        "LastTriggerUSec=Wed 2026-12-02 00:09:49 MSK\n"
+        "LastTriggerUSec=@1796159389\n"
         "Result=success\n"),
         list, now());
     const QList<UnitRow> rows = status.rows();
     const UnitRow *row = find(rows, QLatin1String("ionozond-nas"));
-    return check(row && row->text == QString::fromUtf8("⏱ 00:09 ✓ · след. —"),
+    return check(row && row->text == QString::fromUtf8("⏱ 21:09 ✓ · след. —"),
                  "Static service was not shown through its timer");
 }
 

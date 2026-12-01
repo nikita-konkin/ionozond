@@ -5,33 +5,23 @@
 
 namespace {
 
-const int MskOffset = 3 * 3600;
-
-/* systemctl prints its timestamps in the host's timezone, MSK on the
- * stations (UTC+3, no daylight saving since 2014). Parse the wall time and
- * anchor it to UTC+3 so the instant compares with the panel's UTC clock. */
 QDateTime parseTimestamp(const QString &value)
 {
-    if (value.isEmpty() || value == QLatin1String("n/a") || value == QLatin1String("0"))
-        return QDateTime();
-    const QRegularExpression re(QLatin1String("(\\d{4})-(\\d{2})-(\\d{2}) (\\d{2}):(\\d{2}):(\\d{2})"));
-    const QRegularExpressionMatch m = re.match(value);
-    if (!m.hasMatch())
-        return QDateTime();
-    const QDateTime msk(QDate(m.captured(1).toInt(), m.captured(2).toInt(), m.captured(3).toInt()),
-                        QTime(m.captured(4).toInt(), m.captured(5).toInt(), m.captured(6).toInt()),
-                        Qt::OffsetFromUTC, MskOffset);
-    return msk.toUTC();
+    const QRegularExpression epoch(QLatin1String(R"(^@(\d+)$)"));
+    const QRegularExpressionMatch match = epoch.match(value.trimmed());
+    return match.hasMatch() && match.captured(1).toLongLong() > 0
+               ? QDateTime::fromSecsSinceEpoch(match.captured(1).toLongLong(), Qt::UTC)
+               : QDateTime();
 }
 
 QString hhmm(const QDateTime &utc)
 {
-    return utc.toOffsetFromUtc(MskOffset).time().toString(QLatin1String("hh:mm"));
+    return utc.toUTC().time().toString(QLatin1String("hh:mm"));
 }
 
 QString dayMonth(const QDateTime &utc)
 {
-    return utc.toOffsetFromUtc(MskOffset).date().toString(QLatin1String("dd.MM"));
+    return utc.toUTC().date().toString(QLatin1String("dd.MM"));
 }
 
 QString displayName(const QString &name)
