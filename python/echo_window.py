@@ -259,7 +259,10 @@ def _edge_db(db, vrange, lo, hi):
 
 def select(src, power, vrange, step, margin_km=DEFAULT_MARGIN_KM,
            max_hops=DEFAULT_MAX_HOPS, full=False):
-    """The range window to keep: the union of both candidates, plus margin.
+    """The range window to keep from energy and path geometry.
+
+    When both gates exist, auto_gate contributes only if it overlaps geometry
+    widened by the margin. The retained candidates then receive the margin.
 
     With `full`, the whole axis instead, recorded as a manual range: the
     specification's undecimated case, which keeps the capture sample for
@@ -268,19 +271,26 @@ def select(src, power, vrange, step, margin_km=DEFAULT_MARGIN_KM,
     ends = sorted((src["range_zero_km"] + src["km_per_hz"] * float(-src["sr_hz"] / 2),
                    src["range_zero_km"] + src["km_per_hz"] * float(src["sr_hz"] / 2)))
     auto = geometry = manual = None
+    auto_ignored = False
     if full:
         manual = (ends[0], ends[1])
         candidates, method, pad = [manual], "manual", 0.0
     else:
         auto = auto_gate(power, vrange)
         geometry = geometry_gate(src, max_hops)
-        candidates = [c for c in (auto, geometry) if c is not None]
+        selected_auto = auto
+        if auto is not None and geometry is not None:
+            auto_ignored = (auto[1] < geometry[0] - margin_km or
+                            auto[0] > geometry[1] + margin_km)
+            if auto_ignored:
+                selected_auto = None
+        candidates = [c for c in (selected_auto, geometry) if c is not None]
         if not candidates:
             raise NoEchoError(
                 "%s: no range stands out in the power ionogram and its path has "
                 "no usable geometry, so there is nothing to keep"
                 % os.path.basename(src["path"]))
-        method = "+".join(name for name, c in (("auto_gate", auto),
+        method = "+".join(name for name, c in (("auto_gate", selected_auto),
                                                ("geometry", geometry))
                           if c is not None)
         pad = float(margin_km)
@@ -298,14 +308,16 @@ def select(src, power, vrange, step, margin_km=DEFAULT_MARGIN_KM,
     def pair(v):
         return None if v is None else [round(float(v[0]), 3), round(float(v[1]), 3)]
 
+    metadata = {"method": method, "margin_km": float(margin_km),
+                "max_hops": int(max_hops), "auto_gate_km": pair(auto),
+                "geometry_km": pair(geometry), "manual_km": pair(manual)}
+    if auto_ignored:
+        metadata["auto_gate_ignored"] = True
     return {
         "lo_km": float(lo), "hi_km": float(hi), "method": method,
         "edge_energy_db": edges,
         "truncated_suspect": any(math.isfinite(e) and e >= DETECTION_DB for e in edges),
-        "json": json.dumps({"method": method, "margin_km": float(margin_km),
-                            "max_hops": int(max_hops), "auto_gate_km": pair(auto),
-                            "geometry_km": pair(geometry), "manual_km": pair(manual)},
-                           sort_keys=True),
+        "json": json.dumps(metadata, sort_keys=True),
     }
 
 

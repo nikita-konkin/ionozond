@@ -1,10 +1,36 @@
 import os
+import json
 
 import numpy as np
 import pytest
 
 import echo_window
 import lfp_products
+
+
+def test_a_distant_noise_gate_does_not_expand_the_path_window(monkeypatch):
+    src = {"range_zero_km": 0.0, "km_per_hz": -1.0, "sr_hz": 200000.0, "path": "noise.lfs"}
+    monkeypatch.setattr(echo_window, "auto_gate", lambda power, vrange: (42000.0, 57000.0))
+    monkeypatch.setattr(echo_window, "geometry_gate", lambda source, hops: (2100.0, 5100.0))
+    window = echo_window.select(src, np.ones((3, 5)), np.arange(5), 1.0, margin_km=150.0)
+    assert (window["lo_km"], window["hi_km"]) == (1950.0, 5250.0), "the window was not limited to the path range"
+
+
+def test_an_echo_inside_the_path_window_still_expands_it(monkeypatch):
+    src = {"range_zero_km": 0.0, "km_per_hz": -1.0, "sr_hz": 200000.0, "path": "echo.lfs"}
+    monkeypatch.setattr(echo_window, "auto_gate", lambda power, vrange: (4800.0, 6200.0))
+    monkeypatch.setattr(echo_window, "geometry_gate", lambda source, hops: (2100.0, 5100.0))
+    window = echo_window.select(src, np.ones((3, 5)), np.arange(5), 1.0, margin_km=150.0)
+    assert (window["lo_km"], window["hi_km"]) == (1950.0, 6350.0), "the window did not include the in-path echo"
+
+
+def test_an_ignored_gate_is_recorded_in_window_metadata(monkeypatch):
+    src = {"range_zero_km": 0.0, "km_per_hz": -1.0, "sr_hz": 200000.0, "path": "noise.lfs"}
+    monkeypatch.setattr(echo_window, "auto_gate", lambda power, vrange: (42000.0, 57000.0))
+    monkeypatch.setattr(echo_window, "geometry_gate", lambda source, hops: (2100.0, 5100.0))
+    window = echo_window.select(src, np.ones((3, 5)), np.arange(5), 1.0, margin_km=150.0)
+    metadata = json.loads(window["json"])
+    assert metadata["auto_gate_ignored"] and metadata["auto_gate_km"] == [42000.0, 57000.0] and "auto_gate" not in window["method"], "the ignored gate was not visible in window metadata"
 
 
 def beat_at_peak(window, pad=16):
