@@ -220,8 +220,22 @@ appears to be missing.
 
 That is the right trade for development and for a Windows machine with no Qt.
 On the sounder host it is pure indirection: built natively the console sees the
-real filesystem, launches `tools/sounder.sh` itself, and the paths in its
-dialogs are the paths that exist.
+real filesystem, drives the sounder, and the paths in its dialogs are the paths
+that exist.
+
+On a station the sounder runs as `ionozond-sounder.service`. Install it and let
+the console drive it with
+
+```bash
+sudo bash tools/host-setup/20-console-control.sh
+```
+
+which installs and enables the unit, a polkit rule letting the console's user
+start and stop it without a password, and the user's membership of
+`systemd-journal`; log out and in once afterwards. START and STOP then run
+`systemctl start|stop ionozond-sounder.service`, and the log pane follows the
+unit's journal. Without the unit the console launches `tools/sounder.sh` as its
+own child, as before, and says so in its log.
 
 Run it as the user that owns the archive and can reach the radio — **not** under
 `sudo`, or every capture is written root-owned.

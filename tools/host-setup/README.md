@@ -157,6 +157,29 @@ it belongs in cron if NTP is genuinely unavailable.
 
 Changing the clock mid-run is safe. Captures are scheduled against the radio.
 
+### 7. The sounder as a service the console drives
+
+```bash
+DRY_RUN=1 bash 20-console-control.sh       # see what it would do
+sudo bash 20-console-control.sh            # the console's user is whoever ran sudo
+sudo bash 20-console-control.sh samsung    # or name it
+```
+
+On a station the sounder runs as `ionozond-sounder.service`, so closing the
+console does not stop sounding and a reboot restarts it. The script runs
+`18-install-service.sh` to install and enable the unit, then installs a polkit
+rule (`/etc/polkit-1/rules.d/50-ionozond-sounder.rules`) that lets the
+console's user start, stop and restart that one unit without a password, and
+adds the user to `systemd-journal` so the console can follow the unit's
+journal. The group takes effect at the next login. It also reads, and only
+reads, the `target` in each site agent's config and says whether it is
+`ionozond-sounder.service`. Nothing is started: the console's START does that.
+
+The unit reads `~/.config/dsChirp/sounder.env`, which the console writes
+before every START with the receiver and radio address from its parameters
+dialog. polkit older than 0.106 cannot limit a grant to one unit, so on such a
+host the script installs no rule and says so.
+
 ## UHD on Ubuntu 24.04
 
 ```bash
