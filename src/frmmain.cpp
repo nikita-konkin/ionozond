@@ -16,11 +16,14 @@
 #include "shmscratch.h"
 #include "stationdefaults.h"
 #include "stationstack.h"
+#include "unitstatus.h"
 
 #include <QApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGridLayout>
+#include <QLabel>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QTimer>
@@ -58,6 +61,9 @@ frmMain::frmMain(QWidget *parent)
       m_settings(0),
       m_scheduleSettings(0),
       m_soundProcess(0),
+      m_unitsProcess(0),
+      m_unitFilesProcess(0),
+      m_unitShowProcess(0),
       m_cpu(QLatin1String("/proc/stat")),
       m_chirpLog(QString(), 0),
       m_stationTimer(0),
@@ -110,6 +116,19 @@ frmMain::frmMain(QWidget *parent)
     m_soundProcess = new QProcess(this);
     connect(m_soundProcess, SIGNAL(readyReadStandardOutput()), this, SLOT(ReadConsole()));
     connect(m_soundProcess, SIGNAL(readyReadStandardError()), this, SLOT(ReadConsoleError()));
+
+    /* The three systemctl listings behind the "Службы" section run without
+     * ever blocking the GUI thread: each fires finished() when its output is
+     * ready, and the section is redrawn once all three have reported. */
+    m_unitsProcess = new QProcess(this);
+    connect(m_unitsProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(ReadUnits()));
+    connect(m_unitsProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), this, SLOT(ReadUnits()));
+    m_unitFilesProcess = new QProcess(this);
+    connect(m_unitFilesProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(ReadUnitFiles()));
+    connect(m_unitFilesProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), this, SLOT(ReadUnitFiles()));
+    m_unitShowProcess = new QProcess(this);
+    connect(m_unitShowProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(ReadUnitShow()));
+    connect(m_unitShowProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), this, SLOT(ReadUnitShow()));
 
     /* The clock drives everything time-dependent. */
     connect(ui->lcdClock, SIGNAL(timeChanged(QDateTime)),
@@ -257,6 +276,7 @@ void tint(QWidget *widget, int level)
 void frmMain::RefreshStation()
 {
     const QDateTime now = QDateTime::currentDateTimeUtc();
+    StartServices();
     const QString dataDir = getIgDirName();
     const QString dayName = now.toString(QLatin1String("yyyy.MM.dd"));
     const QString dayPath = dataDir.isEmpty() ? QString() : QDir(dataDir).filePath(dayName);
@@ -379,6 +399,103 @@ void frmMain::RefreshClock(const QDateTime &now)
     const qint64 done = qBound(Q_INT64_C(0), begun.secsTo(now), span);
     ui->barRecording->setValue(int(1000 * done / span));
     ui->barRecording->setFormat(QString::fromUtf8("запись %1  %2 / %3\u00a0с").arg(live).arg(done).arg(span));
+}
+
+/* ------------------------------------------------------------------ *
+ * "Службы" -- the station's systemd units
+ * ------------------------------------------------------------------ */
+
+QStringList frmMain::watchedPatterns() const
+{
+    const QString setting = m_settings->value(QLatin1String("watched_units")).toString().trimmed();
+    return setting.isEmpty()
+        ? (QStringList() << QLatin1String("ionozond-*") << QLatin1String("chirp-*"))
+        : setting.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+void frmMain::StartServices()
+{
+    if (m_unitsProcess->state() != QProcess::NotRunning
+            || m_unitFilesProcess->state() != QProcess::NotRunning
+            || m_unitShowProcess->state() != QProcess::NotRunning)
+        return;
+    m_unitsText.clear();
+    m_unitFilesText.clear();
+    m_showText.clear();
+    const QStringList patterns = watchedPatterns();
+    m_unitsProcess->start(QLatin1String("systemctl"),
+                          QStringList() << QLatin1String("list-units") << QLatin1String("--all")
+                                        << QLatin1String("--plain") << QLatin1String("--no-legend")
+                                        << patterns);
+    m_unitFilesProcess->start(QLatin1String("systemctl"),
+                              QStringList() << QLatin1String("list-unit-files")
+                                            << QLatin1String("--no-legend") << patterns);
+    m_unitShowProcess->start(QLatin1String("systemctl"),
+                             QStringList() << QLatin1String("show")
+                                           << QLatin1String("-p")
+                                           << QLatin1String("Id,ActiveState,SubState,Result,UnitFileState,"
+                                                            "LastTriggerUSec,NextElapseUSecRealtime,"
+                                                            "ActiveEnterTimestamp,InactiveEnterTimestamp,Unit")
+                                           << patterns);
+}
+
+void frmMain::ReadUnits()
+{
+    m_unitsText = QString::fromLocal8Bit(m_unitsProcess->readAllStandardOutput());
+    MaybeRefreshServices();
+}
+
+void frmMain::ReadUnitFiles()
+{
+    m_unitFilesText = QString::fromLocal8Bit(m_unitFilesProcess->readAllStandardOutput());
+    MaybeRefreshServices();
+}
+
+void frmMain::ReadUnitShow()
+{
+    m_showText = QString::fromLocal8Bit(m_unitShowProcess->readAllStandardOutput());
+    MaybeRefreshServices();
+}
+
+void frmMain::MaybeRefreshServices()
+{
+    if (m_unitsProcess->state() != QProcess::NotRunning
+            || m_unitFilesProcess->state() != QProcess::NotRunning
+            || m_unitShowProcess->state() != QProcess::NotRunning)
+        return;
+    RefreshServices();
+}
+
+void frmMain::RefreshServices()
+{
+    UnitList list;
+    list.takeListUnits(m_unitsText);
+    list.takeListUnitFiles(m_unitFilesText);
+    const UnitStatus status(m_showText, list, QDateTime::currentDateTimeUtc());
+    const QList<UnitRow> rows = status.rows();
+
+    QGridLayout *grid = qobject_cast<QGridLayout *>(ui->fraServices->layout());
+    if (!grid)
+        return;
+    while (grid->count() > 0) {
+        QLayoutItem *item = grid->takeAt(0);
+        delete item->widget();
+        delete item;
+    }
+    if (rows.isEmpty()) {
+        QLabel *empty = new QLabel(QString::fromUtf8("—"), ui->fraServices);
+        grid->addWidget(empty, 0, 0, 1, 2);
+        return;
+    }
+    for (int i = 0; i < rows.size(); ++i) {
+        const UnitRow &row = rows.at(i);
+        QLabel *name = new QLabel(row.name, ui->fraServices);
+        name->setProperty("role", QLatin1String("minor"));
+        grid->addWidget(name, i, 0);
+        QLabel *text = new QLabel(row.text, ui->fraServices);
+        grid->addWidget(text, i, 1);
+        tint(text, row.level);
+    }
 }
 
 void frmMain::CreateIgAreas()

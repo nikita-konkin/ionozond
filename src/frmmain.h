@@ -74,6 +74,9 @@ private slots:
     void on_btnStartStop_clicked();
     void on_btnParams_clicked();
     void on_btnSchedule_clicked();
+    void ReadUnits();
+    void ReadUnitFiles();
+    void ReadUnitShow();
 
 private:
     void seanseStart();
@@ -123,6 +126,12 @@ private:
     /* Session rows and the station status in the right-hand panel. */
     void CreateControlPanel();
     void RefreshClock(const QDateTime &now);
+    /* Launch the three systemctl listings for the "Службы" section and, once
+     * they have all finished, rebuild its rows. */
+    void StartServices();
+    void MaybeRefreshServices();
+    void RefreshServices();
+    QStringList watchedPatterns() const;
 
     QList<QSessionInfoWidget *> m_sessionWidgets;
     QList<QTxParams>            m_sessionParams;
@@ -147,6 +156,12 @@ private:
     QSettings *m_settings;        // config.ini
     QSettings *m_scheduleSettings; // schedule.ini
     QProcess  *m_soundProcess;
+    QProcess  *m_unitsProcess;
+    QProcess  *m_unitFilesProcess;
+    QProcess  *m_unitShowProcess;
+    QString    m_unitsText;
+    QString    m_unitFilesText;
+    QString    m_showText;
 
     QString m_soundAppFileName;
     QString m_configFileName;
