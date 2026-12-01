@@ -135,8 +135,9 @@ QString buildChirpConfig(QSettings &schedule, QSettings &config)
     for (int i = 0; i < keys.size(); ++i) {
         const QString &key = keys.at(i);
 
-        /* dsChirp's own settings, not the sounder's. */
-        if (key == QLatin1String("config_file") || key == QLatin1String("sound_app"))
+        /* dsChirp's own settings, not the sounder's; radio_addr reaches it as RADIO_ADDR. */
+        if (key == QLatin1String("config_file") || key == QLatin1String("sound_app")
+            || key == QLatin1String("radio_addr"))
             continue;
         /* Emitted as an expression next to sample_rate instead. */
         if (key == QLatin1String("if_rate"))

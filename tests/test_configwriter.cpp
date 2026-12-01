@@ -145,6 +145,19 @@ static bool theWriterQuotesAutomaticCentre()
     return ok;
 }
 
+static bool theWriterDontEmitTheRadioAddress()
+{
+    QTemporaryDir dir;
+    QSettings sched(dir.filePath(QLatin1String("schedule.ini")), QSettings::IniFormat);
+    QSettings config(dir.filePath(QLatin1String("config.ini")), QSettings::IniFormat);
+    sched.setValue(QLatin1String("NIC2/active"), true);
+    config.setValue(QLatin1String("radio_addr"), QLatin1String("10.71.4.9"));
+    const bool ok = !buildChirpConfig(sched, config).contains(QLatin1String("radio_addr"));
+    if (!ok)
+        std::printf("  FAIL: the writer put the console's radio_addr into chirp_config.py.\n");
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -183,6 +196,9 @@ int main(int argc, char **argv)
         ++failures;
 
     if (!theWriterQuotesAutomaticCentre())
+        ++failures;
+
+    if (!theWriterDontEmitTheRadioAddress())
         ++failures;
 
     if (failures == 0) {
