@@ -637,8 +637,16 @@ negative:
 
 `--allow-local-disk` overrides both, for testing only.
 
-`.lfp` is uploaded and never pruned. It is 20 MB a day and it is what the
-console reads; making the display depend on the network buys nothing.
+`.lfp` is pruned like `.h5`, on the same window and the same proof, because it
+is 20 MB a day of the same disk: by 2026-12-01 three months of sidecars came to
+23.7 GB on 666 and helped fill the 110 GB the sounder records to. There is
+deliberately no second setting for it — two windows would only drift apart, and
+a sidecar without its archive is worth as little as the archive without it.
+
+A `.lfs.partial` is the one thing deleted without proof. It is a capture the
+sounder stopped writing, nothing derives a product from it, and `upload()`'s
+exclude list never sends it anywhere; so age alone settles it, after a day,
+whatever the retention window says.
 
 Ordering against the other pruner: `NAS_KEEP_H5_DAYS` defaults to 30 and
 `PRUNE_KEEP_DAYS` to 7, so captures go long before archives. Reversed, nothing
