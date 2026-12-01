@@ -48,6 +48,8 @@ SOURCES += \
     src/qcpuusagewidget.cpp \
     src/qdrivepiechart.cpp \
     src/parametersdialog.cpp \
+    src/radioaddress.cpp \
+    src/sounderenvironment.cpp \
     src/scheduledialog.cpp \
     src/frmmain.cpp
 
@@ -56,6 +58,8 @@ HEADERS += \
     src/igmath.h \
     src/lfs_header.h \
     src/configwriter.h \
+    src/radioaddress.h \
+    src/sounderenvironment.h \
     src/schedule.h \
     src/schedulecheck.h \
     src/stationstack.h \
