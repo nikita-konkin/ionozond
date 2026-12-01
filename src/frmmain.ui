@@ -50,221 +50,326 @@ color: rgb(0, 255, 0);</string>
 
       <!-- ================= control part ================= -->
       <widget class="QFrame" name="fraControlPart">
-       <property name="maximumWidth"><number>210</number></property>
+       <property name="minimumSize"><size><width>210</width><height>0</height></size></property>
+       <property name="maximumSize"><size><width>260</width><height>16777215</height></size></property>
        <property name="styleSheet">
-        <string notr="true">background-color: rgb(0, 0, 0);</string>
+        <string notr="true">QFrame#fraControlPart, QFrame#fraControlPart QWidget { background-color: rgb(0, 0, 0); font-size: 9pt; }
+QLabel { color: rgb(205, 205, 205); font-size: 9pt; }
+QLabel[role=&quot;head&quot;] { color: rgb(255, 255, 255); font-weight: bold; }
+QLabel[role=&quot;minor&quot;] { color: rgb(150, 150, 150); }
+QProgressBar { border: 1px solid rgb(110, 110, 110); border-radius: 2px; background-color: rgb(0, 0, 0); color: rgb(255, 255, 255); text-align: center; font-size: 8pt; }
+QProgressBar::chunk { background-color: rgb(60, 130, 220); }</string>
        </property>
        <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
-       <layout class="QVBoxLayout" name="verticalLayout_2">
-        <property name="leftMargin"><number>0</number></property>
-        <property name="topMargin"><number>0</number></property>
-        <property name="rightMargin"><number>0</number></property>
-        <property name="bottomMargin"><number>0</number></property>
-        <property name="spacing"><number>0</number></property>
-
-        <!-- clock -->
-        <item>
-         <widget class="QFrame" name="fraClock">
-          <property name="styleSheet">
-           <string notr="true">background-color: rgb(0, 0, 0);</string>
-          </property>
-          <layout class="QVBoxLayout" name="verticalLayout_3">
-           <property name="spacing"><number>2</number></property>
-           <property name="leftMargin"><number>2</number></property>
-           <property name="topMargin"><number>2</number></property>
-           <property name="rightMargin"><number>2</number></property>
-           <property name="bottomMargin"><number>2</number></property>
-           <item>
-            <widget class="QLabel" name="lblTime">
-             <property name="text">
-              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-size:14pt; font-weight:600; color:#ffffff;"&gt;Время (UTC) &lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="hlnClock">
-             <property name="styleSheet">
-              <string notr="true">background-color: rgb(255, 255, 255);</string>
-             </property>
-             <property name="orientation"><enum>Qt::Horizontal</enum></property>
-            </widget>
-           </item>
-           <item>
-            <widget class="DigitalClock" name="lcdClock">
-             <property name="minimumHeight"><number>50</number></property>
-             <property name="styleSheet">
-              <string notr="true">color: rgb(0, 255, 0);
-background-color: rgb(0, 0, 0);</string>
-             </property>
-            </widget>
-           </item>
+       <layout class="QGridLayout" name="grdControlPart" columnstretch="0,1" rowstretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1">
+        <property name="leftMargin"><number>8</number></property>
+        <property name="topMargin"><number>6</number></property>
+        <property name="rightMargin"><number>8</number></property>
+        <property name="bottomMargin"><number>6</number></property>
+        <property name="horizontalSpacing"><number>8</number></property>
+        <property name="verticalSpacing"><number>2</number></property>
+         <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblTime">
+           <property name="text"><string>Время</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="DigitalClock" name="lcdClock">
+           <property name="minimumSize"><size><width>0</width><height>34</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>34</height></size></property>
+           <property name="styleSheet"><string notr="true">color: rgb(0, 255, 0);</string></property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QLabel" name="lblMsk">
+           <property name="text"><string>—</string></property>
+           <property name="role" stdset="0"><string>minor</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="2" column="0" colspan="2">
+          <widget class="QFrame" name="rule1">
+           <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
+           <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
+          </widget>
+         </item>
+         <item row="3" column="0" alignment="Qt::AlignLeft|Qt::AlignVCenter">
+          <widget class="QLabel" name="lblControl">
+           <property name="text"><string>Управление</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="3" column="1">
+          <layout class="QHBoxLayout" name="hloControl">
+           <property name="spacing"><number>4</number></property>
+            <item>
+             <widget class="QPushButton" name="btnStartStop">
+              <property name="minimumSize"><size><width>38</width><height>38</height></size></property>
+              <property name="maximumSize"><size><width>38</width><height>38</height></size></property>
+              <property name="text"><string/></property>
+              <property name="icon">
+               <iconset resource="../ionozond.qrc"><normaloff>:/img/play_green.png</normaloff>:/img/play_green.png</iconset>
+              </property>
+              <property name="iconSize"><size><width>32</width><height>32</height></size></property>
+              <property name="flat"><bool>true</bool></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btnParams">
+              <property name="minimumSize"><size><width>38</width><height>38</height></size></property>
+              <property name="maximumSize"><size><width>38</width><height>38</height></size></property>
+              <property name="text"><string/></property>
+              <property name="icon">
+               <iconset resource="../ionozond.qrc"><normaloff>:/img/kservices.png</normaloff>:/img/kservices.png</iconset>
+              </property>
+              <property name="iconSize"><size><width>32</width><height>32</height></size></property>
+              <property name="flat"><bool>true</bool></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btnSchedule">
+              <property name="minimumSize"><size><width>38</width><height>38</height></size></property>
+              <property name="maximumSize"><size><width>38</width><height>38</height></size></property>
+              <property name="text"><string/></property>
+              <property name="icon">
+               <iconset resource="../ionozond.qrc"><normaloff>:/img/cal.png</normaloff>:/img/cal.png</iconset>
+              </property>
+              <property name="iconSize"><size><width>32</width><height>32</height></size></property>
+              <property name="flat"><bool>true</bool></property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="hspControl">
+              <property name="orientation"><enum>Qt::Horizontal</enum></property>
+              <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+             </spacer>
+            </item>
           </layout>
-         </widget>
-        </item>
-
-        <!-- control buttons -->
-        <item>
-         <widget class="QFrame" name="fraControl">
-          <layout class="QVBoxLayout" name="verticalLayout_7">
-           <property name="spacing"><number>2</number></property>
-           <property name="leftMargin"><number>2</number></property>
-           <property name="topMargin"><number>2</number></property>
-           <property name="rightMargin"><number>2</number></property>
-           <property name="bottomMargin"><number>2</number></property>
-           <item>
-            <widget class="QLabel" name="lblControl">
-             <property name="styleSheet">
-              <string notr="true">color: rgb(255, 255, 255);</string>
-             </property>
-             <property name="text">
-              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-size:14pt; font-weight:600; color:#ffffff;"&gt;Управление&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="hlnControl">
-             <property name="styleSheet">
-              <string notr="true">background-color: rgb(255, 255, 255);</string>
-             </property>
-             <property name="orientation"><enum>Qt::Horizontal</enum></property>
-            </widget>
-           </item>
-           <item>
-            <layout class="QHBoxLayout" name="hloControl">
-             <item>
-              <widget class="QPushButton" name="btnStartStop">
-               <property name="minimumSize"><size><width>56</width><height>56</height></size></property>
-               <property name="maximumSize"><size><width>56</width><height>56</height></size></property>
-               <property name="text"><string/></property>
-               <property name="icon">
-                <iconset resource="../ionozond.qrc"><normaloff>:/img/play_green.png</normaloff>:/img/play_green.png</iconset>
-               </property>
-               <property name="iconSize"><size><width>48</width><height>48</height></size></property>
-               <property name="flat"><bool>true</bool></property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QPushButton" name="btnParams">
-               <property name="minimumSize"><size><width>56</width><height>56</height></size></property>
-               <property name="maximumSize"><size><width>56</width><height>56</height></size></property>
-               <property name="text"><string/></property>
-               <property name="icon">
-                <iconset resource="../ionozond.qrc"><normaloff>:/img/kservices.png</normaloff>:/img/kservices.png</iconset>
-               </property>
-               <property name="iconSize"><size><width>48</width><height>48</height></size></property>
-               <property name="flat"><bool>true</bool></property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QPushButton" name="btnSchedule">
-               <property name="minimumSize"><size><width>56</width><height>56</height></size></property>
-               <property name="maximumSize"><size><width>56</width><height>56</height></size></property>
-               <property name="text"><string/></property>
-               <property name="icon">
-                <iconset resource="../ionozond.qrc"><normaloff>:/img/cal.png</normaloff>:/img/cal.png</iconset>
-               </property>
-               <property name="iconSize"><size><width>48</width><height>48</height></size></property>
-               <property name="flat"><bool>true</bool></property>
-              </widget>
-             </item>
-            </layout>
-           </item>
-          </layout>
-         </widget>
-        </item>
-
-        <!-- sessions -->
-        <item>
-         <widget class="QFrame" name="fraSessions">
-          <layout class="QVBoxLayout" name="verticalLayout_8">
-           <property name="spacing"><number>2</number></property>
-           <property name="leftMargin"><number>2</number></property>
-           <property name="topMargin"><number>2</number></property>
-           <property name="rightMargin"><number>2</number></property>
-           <property name="bottomMargin"><number>2</number></property>
-           <item>
-            <widget class="QLabel" name="lblSessions">
-             <property name="text">
-              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-size:14pt; font-weight:600; color:#ffffff;"&gt;Сеансы&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="hlnSessions">
-             <property name="styleSheet">
-              <string notr="true">background-color: rgb(255, 255, 255);</string>
-             </property>
-             <property name="orientation"><enum>Qt::Horizontal</enum></property>
-            </widget>
-           </item>
-          </layout>
-         </widget>
-        </item>
-
-        <!-- cpu -->
-        <item>
-         <widget class="QFrame" name="fraCPU">
-          <layout class="QVBoxLayout" name="verticalLayout_4">
-           <property name="spacing"><number>2</number></property>
-           <property name="leftMargin"><number>2</number></property>
-           <property name="topMargin"><number>2</number></property>
-           <property name="rightMargin"><number>2</number></property>
-           <property name="bottomMargin"><number>2</number></property>
-           <item>
-            <widget class="QLabel" name="lblCPU">
-             <property name="text">
-              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-size:14pt; font-weight:600; color:#ffffff;"&gt;ЦПУ&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="hlnCPU">
-             <property name="styleSheet">
-              <string notr="true">background-color: rgb(255, 255, 255);</string>
-             </property>
-             <property name="orientation"><enum>Qt::Horizontal</enum></property>
-            </widget>
-           </item>
-          </layout>
-         </widget>
-        </item>
-
-        <!-- drive -->
-        <item>
-         <widget class="QFrame" name="fraDrive">
-          <layout class="QVBoxLayout" name="verticalLayout_5">
-           <property name="spacing"><number>2</number></property>
-           <property name="leftMargin"><number>2</number></property>
-           <property name="topMargin"><number>2</number></property>
-           <property name="rightMargin"><number>2</number></property>
-           <property name="bottomMargin"><number>2</number></property>
-           <item>
-            <widget class="QLabel" name="lblDrive">
-             <property name="text">
-              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-size:14pt; font-weight:600; color:#ffffff;"&gt;Диск&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="line">
-             <property name="styleSheet">
-              <string notr="true">background-color: rgb(255, 255, 255);</string>
-             </property>
-             <property name="orientation"><enum>Qt::Horizontal</enum></property>
-            </widget>
-           </item>
-          </layout>
-         </widget>
-        </item>
-
-        <!-- keep the sections stacked at the top -->
-        <item>
-         <spacer name="vspControlPart">
-          <property name="orientation"><enum>Qt::Vertical</enum></property>
-          <property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property>
-         </spacer>
-        </item>
-
+         </item>
+         <item row="4" column="0" colspan="2">
+          <widget class="QFrame" name="rule2">
+           <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
+           <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
+          </widget>
+         </item>
+         <item row="5" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblReceiverHead">
+           <property name="text"><string>Приёмник</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="5" column="1">
+          <widget class="QLabel" name="lblReceiver">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="6" column="1">
+          <widget class="QLabel" name="lblClockSource">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="7" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblBuildHead">
+           <property name="text"><string>Сборка</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="7" column="1">
+          <widget class="QLabel" name="lblBuild">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="8" column="0" colspan="2">
+          <widget class="QFrame" name="rule3">
+           <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
+           <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
+          </widget>
+         </item>
+         <item row="9" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblNextHead">
+           <property name="text"><string>Следующее</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="9" column="1">
+          <widget class="QLabel" name="lblNext">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="10" column="1">
+          <widget class="QLabel" name="lblCountdown">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="11" column="1">
+          <widget class="QLabel" name="lblNextDetail">
+           <property name="text"><string>—</string></property>
+           <property name="role" stdset="0"><string>minor</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="12" column="0" colspan="2">
+          <widget class="QProgressBar" name="barRecording">
+           <property name="minimumSize"><size><width>0</width><height>18</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>18</height></size></property>
+           <property name="maximum"><number>1000</number></property>
+           <property name="value"><number>0</number></property>
+           <property name="textVisible"><bool>true</bool></property>
+           <property name="visible"><bool>false</bool></property>
+          </widget>
+         </item>
+         <item row="13" column="0" colspan="2">
+          <widget class="QFrame" name="rule4">
+           <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
+           <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
+          </widget>
+         </item>
+         <item row="14" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblSessions">
+           <property name="text"><string>Сеансы</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="14" column="1">
+          <widget class="QFrame" name="fraSessions">
+           <layout class="QVBoxLayout" name="verticalLayout_8">
+            <property name="spacing"><number>2</number></property>
+            <property name="leftMargin"><number>0</number></property>
+            <property name="topMargin"><number>0</number></property>
+            <property name="rightMargin"><number>0</number></property>
+            <property name="bottomMargin"><number>0</number></property>
+           </layout>
+          </widget>
+         </item>
+         <item row="15" column="0" colspan="2">
+          <widget class="QFrame" name="rule5">
+           <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
+           <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
+          </widget>
+         </item>
+         <item row="16" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblLastHead">
+           <property name="text"><string>Последнее</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="16" column="1">
+          <widget class="QLabel" name="lblLast">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="17" column="1">
+          <widget class="QLabel" name="lblLastDetail">
+           <property name="text"><string>—</string></property>
+           <property name="role" stdset="0"><string>minor</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="18" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblTodayHead">
+           <property name="text"><string>Сегодня</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="18" column="1">
+          <widget class="QLabel" name="lblToday">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="19" column="0" colspan="2">
+          <widget class="QFrame" name="rule6">
+           <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
+           <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
+          </widget>
+         </item>
+         <item row="20" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblDriveHead">
+           <property name="text"><string>Диск</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="20" column="1">
+          <widget class="QProgressBar" name="barDrive">
+           <property name="minimumSize"><size><width>0</width><height>10</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>10</height></size></property>
+           <property name="maximum"><number>1000</number></property>
+           <property name="value"><number>0</number></property>
+           <property name="textVisible"><bool>false</bool></property>
+          </widget>
+         </item>
+         <item row="21" column="1">
+          <widget class="QLabel" name="lblDrive">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="22" column="1">
+          <widget class="QLabel" name="lblDriveDays">
+           <property name="text"><string>—</string></property>
+           <property name="role" stdset="0"><string>minor</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="23" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblShmHead">
+           <property name="text"><string>/dev/shm</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="23" column="1">
+          <widget class="QLabel" name="lblShm">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="24" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblNasHead">
+           <property name="text"><string>NAS</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="24" column="1">
+          <widget class="QLabel" name="lblNas">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="25" column="0" colspan="2">
+          <widget class="QFrame" name="rule7">
+           <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
+           <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
+           <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
+          </widget>
+         </item>
+         <item row="26" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblCpuHead">
+           <property name="text"><string>ЦПУ</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="26" column="1">
+          <widget class="CpuSparkline" name="cpuSparkline"/>
+         </item>
+         <item row="27" column="0" colspan="2">
+          <spacer name="vspControlPart">
+           <property name="orientation"><enum>Qt::Vertical</enum></property>
+           <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+          </spacer>
+         </item>
        </layout>
       </widget>
      </widget>
@@ -277,6 +382,36 @@ background-color: rgb(0, 0, 0);</string>
    <class>DigitalClock</class>
    <extends>QLCDNumber</extends>
    <header>common.h</header>
+  </customwidget>
+  <customwidget>
+   <class>CpuSparkline</class>
+   <extends>QWidget</extends>
+   <header>cpusparkline.h</header>
+  </customwidget>
+  <customwidget>
+   <class>CpuSparkline</class>
+   <extends>QWidget</extends>
+   <header>cpusparkline.h</header>
+  </customwidget>
+  <customwidget>
+   <class>CpuSparkline</class>
+   <extends>QWidget</extends>
+   <header>cpusparkline.h</header>
+  </customwidget>
+  <customwidget>
+   <class>CpuSparkline</class>
+   <extends>QWidget</extends>
+   <header>cpusparkline.h</header>
+  </customwidget>
+  <customwidget>
+   <class>CpuSparkline</class>
+   <extends>QWidget</extends>
+   <header>cpusparkline.h</header>
+  </customwidget>
+  <customwidget>
+   <class>CpuSparkline</class>
+   <extends>QWidget</extends>
+   <header>cpusparkline.h</header>
   </customwidget>
  </customwidgets>
  <resources>

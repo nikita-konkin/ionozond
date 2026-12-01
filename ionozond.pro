@@ -33,6 +33,17 @@ SOURCES += \
     src/schedule.cpp \
     src/schedulecheck.cpp \
     src/stationstack.cpp \
+    src/archiveday.cpp \
+    src/buildid.cpp \
+    src/countdown.cpp \
+    src/cpuload.cpp \
+    src/diskforecast.cpp \
+    src/lastsounding.cpp \
+    src/logtail.cpp \
+    src/nascopy.cpp \
+    src/shmscratch.cpp \
+    src/sounderreport.cpp \
+    src/stationdefaults.cpp \
     src/qigcolormap.cpp \
     src/qigcolormap_tables.cpp \
     src/rasterdata.cpp \
@@ -45,8 +56,8 @@ SOURCES += \
     src/qigframe.cpp \
     src/ionogramviewer.cpp \
     src/liveionogram.cpp \
-    src/qcpuusagewidget.cpp \
-    src/qdrivepiechart.cpp \
+    src/cpusparkline.cpp \
+    src/receiver.cpp \
     src/parametersdialog.cpp \
     src/radioaddress.cpp \
     src/sounderenvironment.cpp \
@@ -63,6 +74,17 @@ HEADERS += \
     src/schedule.h \
     src/schedulecheck.h \
     src/stationstack.h \
+    src/archiveday.h \
+    src/buildid.h \
+    src/countdown.h \
+    src/cpuload.h \
+    src/diskforecast.h \
+    src/lastsounding.h \
+    src/logtail.h \
+    src/nascopy.h \
+    src/shmscratch.h \
+    src/sounderreport.h \
+    src/stationdefaults.h \
     src/qigcolormap.h \
     src/rasterdata.h \
     src/rasterintervals.h \
@@ -75,8 +97,8 @@ HEADERS += \
     src/qigframe.h \
     src/ionogramviewer.h \
     src/liveionogram.h \
-    src/qcpuusagewidget.h \
-    src/qdrivepiechart.h \
+    src/cpusparkline.h \
+    src/receiver.h \
     src/parametersdialog.h \
     src/scheduledialog.h \
     src/frmmain.h

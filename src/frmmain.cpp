@@ -4,10 +4,17 @@
 #include "configwriter.h"
 #include "parametersdialog.h"
 #include "scheduledialog.h"
-#include "qcpuusagewidget.h"
-#include "qdrivepiechart.h"
+#include "archiveday.h"
+#include "buildid.h"
+#include "countdown.h"
+#include "diskforecast.h"
+#include "lastsounding.h"
+#include "nascopy.h"
+#include "receiver.h"
 #include "schedule.h"
 #include "schedulecheck.h"
+#include "shmscratch.h"
+#include "stationdefaults.h"
 #include "stationstack.h"
 
 #include <QApplication>
@@ -24,6 +31,7 @@
 #include <QProcessEnvironment>
 #include "sounderenvironment.h"
 #include <QSizePolicy>
+#include <QStorageInfo>
 #include <QTextCursor>
 #include <QTextEdit>
 
@@ -50,8 +58,10 @@ frmMain::frmMain(QWidget *parent)
       m_settings(0),
       m_scheduleSettings(0),
       m_soundProcess(0),
-      m_cpuWidget(0),
-      m_driveWidget(0),
+      m_cpu(QLatin1String("/proc/stat")),
+      m_chirpLog(QString(), 0),
+      m_stationTimer(0),
+      m_serviceActive(false),
       m_running(false),
       m_sounderCapturing(false),
       m_scanTimer(0),
@@ -174,6 +184,8 @@ void frmMain::RebuildStations(const QString &reason)
     CreateIgAreas();
     CreateSessionRows();
     LoadLatestCaptures();
+    m_chirpLog = LogTail(QDir(getIgDirName()).filePath(QLatin1String("chirp.log")), 1 << 20);
+    RefreshStation();
 
     QStringList names;
     for (int i = 0; i < m_sessionParams.size(); ++i)
@@ -219,35 +231,152 @@ bool frmMain::sounderServiceActive()
 void frmMain::CreateControlPanel()
 {
     CreateSessionRows();
+    ui->lblBuild->setText(BuildId(QDir(QCoreApplication::applicationDirPath())
+                                      .filePath(QLatin1String("ionozond.build-id"))).text());
+    m_chirpLog = LogTail(QDir(getIgDirName()).filePath(QLatin1String("chirp.log")), 1 << 20);
+    m_stationTimer = new QTimer(this);
+    m_stationTimer->setInterval(30000);
+    connect(m_stationTimer, SIGNAL(timeout()), this, SLOT(RefreshStation()));
+    m_stationTimer->start();
+    RefreshStation();
+    RefreshClock(QDateTime::currentDateTimeUtc());
+}
 
-    /*
-     * Each panel is a heading, a rule, then its plot. Without a stretch factor
-     * the spare height is shared out and the heading floats away from the plot
-     * it names -- which is what put a gap between "ЦПУ" and its graph. Give the
-     * plot the slack and the heading stays put.
-     */
-    if (QVBoxLayout *cpu = qobject_cast<QVBoxLayout *>(ui->fraCPU->layout())) {
-        m_cpuWidget = new QCpuUsageWidget(ui->fraCPU);
-        m_cpuWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        m_cpuWidget->setMinimumHeight(90);
-        cpu->addWidget(m_cpuWidget, 1);
-        cpu->setAlignment(ui->lblCPU, Qt::AlignTop);
+namespace {
+
+void tint(QWidget *widget, int level)
+{
+    widget->setStyleSheet(level == 2 ? QLatin1String("color: rgb(255, 90, 90);")
+                          : level == 1 ? QLatin1String("color: rgb(255, 200, 0);")
+                                       : QString());
+}
+
+}
+
+void frmMain::RefreshStation()
+{
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    const QString dataDir = getIgDirName();
+    const QString dayName = now.toString(QLatin1String("yyyy.MM.dd"));
+    const QString dayPath = dataDir.isEmpty() ? QString() : QDir(dataDir).filePath(dayName);
+    const ArchiveDay day(dayPath, now);
+    const QStringList lines = m_chirpLog.lines();
+    for (const QString &line : lines)
+        m_report.take(line, now);
+    m_serviceActive = sounderServiceActive();
+    const Receiver receiver(m_settings->value(QLatin1String("receiver_backend"), 4).toInt(),
+                            m_settings->value(QLatin1String("radio_addr")).toString().trimmed(),
+                            StationDefaults(QLatin1String("/etc/default/ionozond")));
+    ui->lblReceiver->setText(receiver.text());
+    ui->lblClockSource->setText(!receiver.disciplined() ? QString::fromUtf8("часы хоста")
+                                : m_report.lock() > 0   ? QString::fromUtf8("GPSDO: захват ✓")
+                                : m_report.lock() == 0  ? QString::fromUtf8("GPSDO: нет захвата")
+                                                        : QString::fromUtf8("GPSDO: —"));
+    tint(ui->lblClockSource, receiver.disciplined() && m_report.lock() == 0 ? 2 : 0);
+    const QString stem = day.latest(QString());
+    const LastSounding last(stem);
+    const bool lost = !stem.isEmpty() && day.failed(stem);
+    const QString verdict = m_report.verdict(last.station());
+    ui->lblLast->setText(stem.isEmpty() ? QString::fromUtf8("—")
+                         : QString(QLatin1String("%1  %2  %3"))
+                               .arg(last.station(), last.start().toString(QLatin1String("hh:mm:ss")),
+                                    lost ? QString::fromUtf8("✗ сбой")
+                                    : verdict == QLatin1String("degraded") ? QString::fromUtf8("✓ с потерями")
+                                    : verdict == QLatin1String("clean") ? QString::fromUtf8("✓ чисто")
+                                                                         : QString::fromUtf8("✓")));
+    tint(ui->lblLast, lost ? 2 : verdict == QLatin1String("degraded") ? 1 : 0);
+    ui->lblLastDetail->setText(stem.isEmpty() || lost ? QString::fromUtf8("—") : last.detail());
+    int expected = 0;
+    m_bands.clear();
+    for (const QTxParams &tx : m_sessionParams) {
+        expected += tx.rep > 0 ? int(86400 / tx.rep) : 0;
+        m_bands.insert(tx.name, LastSounding(day.latest(tx.name)).band());
     }
+    const int failures = qMax(day.failures(), m_report.failures(now.date()));
+    ui->lblToday->setText(QString::fromUtf8("%1 / %2 · сбоев\u00a0%3").arg(day.count()).arg(expected).arg(failures));
+    tint(ui->lblToday, failures > 0 ? 2 : 0);
+    const QStorageInfo storage(dataDir);
+    const bool known = !dataDir.isEmpty() && storage.isValid() && storage.bytesTotal() > 0;
+    const bool low = known && storage.bytesAvailable() < Q_INT64_C(10) * 1073741824;
+    const int days = known ? DiskForecast(storage.bytesAvailable(), day.bytes(), QTime(0, 0).secsTo(now.time())).days() : -1;
+    ui->barDrive->setValue(known ? int(1000 * (storage.bytesTotal() - storage.bytesAvailable()) / storage.bytesTotal()) : 0);
+    ui->barDrive->setStyleSheet(low ? QLatin1String("QProgressBar::chunk { background-color: rgb(220, 60, 60); }") : QString());
+    ui->lblDrive->setText(known ? QString::fromUtf8("%1 / %2 ГБ")
+                                      .arg((storage.bytesTotal() - storage.bytesAvailable()) / 1073741824)
+                                      .arg(storage.bytesTotal() / 1073741824)
+                                : QString::fromUtf8("—"));
+    tint(ui->lblDrive, low ? 2 : 0);
+    ui->lblDriveDays->setText(days < 0 ? QString::fromUtf8("хватит на —")
+                                       : QString::fromUtf8("хватит на ≈\u00a0%1\u00a0дн.").arg(days));
+    const ShmScratch shm(QLatin1String("/dev/shm"));
+    ui->lblShm->setText(shm.percent() < 0 ? QString::fromUtf8("—")
+                        : QString::fromUtf8("%1 % · %2").arg(shm.percent())
+                              .arg(shm.stale() > 0 ? QString::fromUtf8("остатков %1").arg(shm.stale())
+                                                   : QString::fromUtf8("без остатков")));
+    tint(ui->lblShm, shm.stale() > 0 ? 1 : 0);
+    const NasCopy nas(m_settings->value(QLatin1String("nas_dest")).toString().trimmed(), dayName);
+    const QDateTime synced = nas.last();
+    ui->lblNas->setText(nas.pending(dayPath) < 0 ? QString::fromUtf8("—")
+                        : QString::fromUtf8("копия %1 · ждут\u00a0%2")
+                              .arg(synced.isValid() ? synced.toUTC().toString(QLatin1String("hh:mm")) : QString::fromUtf8("—"))
+                              .arg(nas.pending(dayPath)));
+    tint(ui->lblNas, nas.behind(dayPath, now) ? 1 : 0);
+}
 
-    if (QVBoxLayout *drive = qobject_cast<QVBoxLayout *>(ui->fraDrive->layout())) {
-        m_driveWidget = new QDrivePieChart(ui->fraDrive);
-        m_driveWidget->setPath(getIgDirName());
-        m_driveWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        m_driveWidget->setMinimumHeight(90);
-        drive->addWidget(m_driveWidget, 1);
-        drive->setAlignment(ui->lblDrive, Qt::AlignTop);
+void frmMain::RefreshClock(const QDateTime &now)
+{
+    ui->lblMsk->setText(now.toUTC().addSecs(3 * 3600).toString(QLatin1String("hh:mm:ss")) + QString::fromUtf8(" МСК"));
+    ui->cpuSparkline->add(m_cpu.sample());
+    const bool running = m_soundProcess->state() != QProcess::NotRunning || m_serviceActive;
+    const QString root = QDir(getIgDirName()).path() + QLatin1Char('/');
+    QString next;
+    QDateTime start;
+    QDateTime stop;
+    QString live;
+    QDateTime begun;
+    QDateTime ends;
+    for (const QTxParams &tx : m_sessionParams) {
+        const SessionTimes slot = calcNextSessionTimes(now, tx.rep, tx.chirpt, tx.dur);
+        const bool told = m_report.stop(tx.name).isValid() && m_report.stop(tx.name) > now;
+        const QDateTime from = told ? m_report.start(tx.name) : slot.start;
+        const QDateTime to = told ? m_report.stop(tx.name) : slot.stop;
+        if (from > now && (!start.isValid() || from < start)) {
+            next = tx.name;
+            start = from;
+            stop = to;
+        }
+        const QDateTime previous = slot.start.addSecs(-qint64(tx.rep));
+        const QString capture = calcIgFileName(root, tx.name, previous);
+        if (told && from <= now && m_report.progress(tx.name) >= 0.0) {
+            live = tx.name;
+            begun = from;
+            ends = to;
+        } else if (!told && tx.rep > 0 && now < previous.addSecs(tx.dur) && QFile::exists(capture)
+                   && !QFile::exists(lfpPathFor(capture))) {
+            live = tx.name;
+            begun = previous;
+            ends = previous.addSecs(tx.dur);
+        }
     }
-
-    /* The session list is as tall as its rows; the plots below take the rest,
-     * rather than the sessions frame absorbing it into empty black. */
-    ui->fraSessions->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-    ui->fraCPU->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    ui->fraDrive->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    const double rate = getBaseSoundParams().sampleRate_Mhz();
+    ui->lblNext->setText(next.isEmpty() ? QString::fromUtf8("нет активных станций")
+                                        : next + QLatin1String("  ") + start.toString(QLatin1String("hh:mm:ss")));
+    ui->lblCountdown->setText(next.isEmpty() ? QString::fromUtf8("—")
+                              : running ? QString::fromUtf8("через ") + Countdown(now, start).text()
+                                        : QString::fromUtf8("зондирование остановлено"));
+    tint(ui->lblCountdown, !next.isEmpty() && !running ? 2 : 0);
+    ui->lblNextDetail->setText(next.isEmpty() ? QString::fromUtf8("—")
+                               : QString::fromUtf8("%1 · %2 · %3\u00a0с")
+                                     .arg(m_bands.value(next).isEmpty() ? QString::fromUtf8("—") : m_bands.value(next))
+                                     .arg(rate > 0.0 ? QString::fromUtf8("%1\u00a0МС/с").arg(rate) : QString::fromUtf8("—"))
+                                     .arg(start.secsTo(stop)));
+    ui->barRecording->setVisible(!live.isEmpty());
+    if (live.isEmpty())
+        return;
+    const qint64 span = qMax(Q_INT64_C(1), begun.secsTo(ends));
+    const qint64 done = qBound(Q_INT64_C(0), begun.secsTo(now), span);
+    ui->barRecording->setValue(int(1000 * done / span));
+    ui->barRecording->setFormat(QString::fromUtf8("запись %1  %2 / %3\u00a0с").arg(live).arg(done).arg(span));
 }
 
 void frmMain::CreateIgAreas()
@@ -892,6 +1021,7 @@ void frmMain::CreateActiveSchedule()
 
 void frmMain::SetCurrentDateTime(const QDateTime &dateTime)
 {
+    RefreshClock(dateTime);
     /*
      * The clock tick drives the schedule: each row recomputes the session it
      * is waiting for and advances its progress bar. Timing comes from
@@ -971,6 +1101,7 @@ void frmMain::ReadConsole()
         const QString line = lines.at(i).trimmed();
         if (line.isEmpty())
             continue;
+        m_report.take(line, QDateTime::currentDateTimeUtc());
         if (!handleStatusLine(line))
             console(line, Qt::green);
     }
