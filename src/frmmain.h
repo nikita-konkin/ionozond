@@ -2,7 +2,10 @@
 #define FRMMAIN_H
 
 #include "common.h"
+#include "cpuload.h"
+#include "logtail.h"
 #include "qigframe.h"
+#include "sounderreport.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -66,6 +69,7 @@ public slots:
     void ScheduleDlgClose();
 
 private slots:
+    void RefreshStation();
     void onStationHeightChanged(const QString &name, int height);
     void on_btnStartStop_clicked();
     void on_btnParams_clicked();
@@ -116,13 +120,18 @@ private:
     /* Still the sounder's: being recorded, or recorded and waiting for the
      * sounder to write its sidecar. Neither is loaded as a finished capture. */
     static bool AwaitingSounder(const QString &lfsPath);
-    /* Session rows, CPU plot and disk pie in the right-hand panel. */
+    /* Session rows and the station status in the right-hand panel. */
     void CreateControlPanel();
+    void RefreshClock(const QDateTime &now);
 
     QList<QSessionInfoWidget *> m_sessionWidgets;
     QList<QTxParams>            m_sessionParams;
-    class QCpuUsageWidget      *m_cpuWidget;
-    class QDrivePieChart       *m_driveWidget;
+    SounderReport               m_report;
+    CpuLoad                     m_cpu;
+    LogTail                     m_chirpLog;
+    class QTimer               *m_stationTimer;
+    bool                        m_serviceActive;
+    QHash<QString, QString>     m_bands;
     /* Load the most recent capture on disk for each station, so the window
      * has something to show when opened on an archive. */
     void LoadLatestCaptures();

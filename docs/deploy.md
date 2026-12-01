@@ -94,13 +94,13 @@ target but the code stays inside their API:
 
 - **C++11** only (`CONFIG += c++11`), which GCC 5.4 supports fully.
 - The one construct that does *not* exist before Qt 5.14 is
-  `Qt::SkipEmptyParts`, used in `src/qcpuusagewidget.cpp`. On Qt 5.5 use
+  `Qt::SkipEmptyParts`, used in several files under `src/`. On Qt 5.5 use
   `QString::SkipEmptyParts` instead. The build below patches it automatically.
 
 ```bash
 # Qt < 5.14 spells this differently
 if [ "$(qmake -query QT_VERSION | cut -d. -f2)" -lt 14 ]; then
-    sed -i 's/Qt::SkipEmptyParts/QString::SkipEmptyParts/g' src/qcpuusagewidget.cpp
+    sed -i 's/Qt::SkipEmptyParts/QString::SkipEmptyParts/g' src/*.cpp
 fi
 ```
 
