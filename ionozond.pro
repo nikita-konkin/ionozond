@@ -62,6 +62,8 @@ SOURCES += \
     src/radioaddress.cpp \
     src/sounderenvironment.cpp \
     src/scheduledialog.cpp \
+    src/unitlist.cpp \
+    src/unitstatus.cpp \
     src/frmmain.cpp
 
 HEADERS += \
@@ -101,6 +103,8 @@ HEADERS += \
     src/receiver.h \
     src/parametersdialog.h \
     src/scheduledialog.h \
+    src/unitlist.h \
+    src/unitstatus.h \
     src/frmmain.h
 
 FORMS += \

@@ -166,6 +166,18 @@ g++ $CXXFLAGS $QT_INC -o "$BUILD/test_nascopy" \
 "$BUILD/test_nascopy" || rc=1
 
 echo
+echo "=== test_unitlist ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_unitlist" \
+    "$SRC/tests/test_unitlist.cpp" "$SRC/src/unitlist.cpp" $QT_LIB || exit 1
+"$BUILD/test_unitlist" || rc=1
+
+echo
+echo "=== test_unitstatus ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_unitstatus" \
+    "$SRC/tests/test_unitstatus.cpp" "$SRC/src/unitstatus.cpp" "$SRC/src/unitlist.cpp" $QT_LIB || exit 1
+"$BUILD/test_unitstatus" || rc=1
+
+echo
 echo "=== test_stationdefaults ==="
 g++ $CXXFLAGS $QT_INC -o "$BUILD/test_stationdefaults" \
     "$SRC/tests/test_stationdefaults.cpp" "$SRC/src/stationdefaults.cpp" $QT_LIB || exit 1
