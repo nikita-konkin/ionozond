@@ -84,6 +84,7 @@ private slots:
     void ReadSounderUnit();
     void ReadControl();
     void StartJournal();
+    void JournalStopped();
     void ReadJournal();
     void ReadJournalError();
     void RequestSite();
@@ -193,7 +194,13 @@ private:
     StationUnits m_units;
     bool       m_unitsKnown;
     bool       m_journalOpened;
-    QString    m_journalRest;
+    QByteArray m_journalRest;
+    QString    m_journalCursor;
+    QDateTime  m_journalSince;
+    int        m_journalDelay;
+    class QTimer *m_journalTimer;
+    bool       m_probeAgain;
+    bool       m_siteAgain;
     QString    m_sounderState;
     QString    m_controlVerb;
     QString    m_agentConfigPath;

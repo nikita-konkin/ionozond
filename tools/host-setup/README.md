@@ -169,7 +169,8 @@ On a station the sounder runs as `ionozond-sounder.service`, so closing the
 console does not stop sounding and a reboot restarts it. The script runs
 `18-install-service.sh` to install and enable the unit, then installs a polkit
 rule (`/etc/polkit-1/rules.d/50-ionozond-sounder.rules`) that lets the
-console's user start, stop and restart that one unit without a password, and
+console's user start, stop and restart that one unit without a password, from
+the station's own active desktop session only (not over SSH), and
 adds the user to `systemd-journal` so the console can follow the unit's
 journal. The group takes effect at the next login. It also reads, and only
 reads, the `target` in each site agent's config and says whether it is

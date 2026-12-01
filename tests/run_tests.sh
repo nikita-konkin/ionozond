@@ -239,5 +239,11 @@ g++ $CXXFLAGS $QT_INC -o "$BUILD/test_remotecontrol"     "$SRC/tests/test_remote
 "$BUILD/test_remotecontrol" || rc=1
 
 echo
+echo "=== test_journalline ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_journalline" \
+    "$SRC/tests/test_journalline.cpp" "$SRC/src/journalline.cpp" $QT_LIB || exit 1
+"$BUILD/test_journalline" || rc=1
+
+echo
 [ $rc -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
 exit $rc

@@ -21,6 +21,7 @@
 #include "remotecontrol.h"
 #include "sitereport.h"
 #include "sounderenvfile.h"
+#include "journalline.h"
 
 #include <QApplication>
 #include <QDir>
@@ -90,6 +91,10 @@ frmMain::frmMain(QWidget *parent)
       m_units(QString()),
       m_unitsKnown(false),
       m_journalOpened(false),
+      m_journalDelay(5000),
+      m_journalTimer(0),
+      m_probeAgain(false),
+      m_siteAgain(false),
       m_siteAge(-1)
 {
     ui->setupUi(this);
@@ -169,13 +174,14 @@ frmMain::frmMain(QWidget *parent)
     m_journalProcess = new QProcess(this);
     connect(m_journalProcess, SIGNAL(readyReadStandardOutput()), this, SLOT(ReadJournal()));
     connect(m_journalProcess, SIGNAL(readyReadStandardError()), this, SLOT(ReadJournalError()));
-    connect(m_journalProcess, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished),
-            this, [this]() { QTimer::singleShot(5000, this, SLOT(StartJournal())); });
+    connect(m_journalProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(JournalStopped()));
     connect(m_journalProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
-            console(QString(QLatin1String("journalctl did not run, so the service's log is not shown: %1"))
-                        .arg(m_journalProcess->errorString()), Qt::red);
+            JournalStopped();
     });
+    m_journalTimer = new QTimer(this);
+    m_journalTimer->setSingleShot(true);
+    connect(m_journalTimer, SIGNAL(timeout()), this, SLOT(StartJournal()));
     m_probeTimer = new QTimer(this);
     m_probeTimer->setInterval(5000);
     connect(m_probeTimer, SIGNAL(timeout()), this, SLOT(ProbeSounderUnit()));
@@ -394,10 +400,14 @@ void frmMain::RefreshStation()
  * ionozond-sounder.service, its journal, and the site
  * ------------------------------------------------------------------ */
 
+/* A probe asked for while one runs is not dropped: it runs as soon as the
+ * running one has been read, so a state change after STOP is not missed. */
 void frmMain::ProbeSounderUnit()
 {
-    if (m_probeProcess->state() != QProcess::NotRunning)
+    if (m_probeProcess->state() != QProcess::NotRunning) {
+        m_probeAgain = true;
         return;
+    }
     m_probeProcess->start(QLatin1String("systemctl"),
                           QStringList() << QLatin1String("show") << QLatin1String("-p")
                                         << QLatin1String("Id,LoadState,ActiveState,Environment")
@@ -416,7 +426,7 @@ void frmMain::ReadSounderUnit()
     if (!installed && !m_unitsKnown)
         console(QLatin1String("ionozond-sounder.service is not installed, so START runs the "
                               "sounding program as the console's own child process"), Qt::yellow);
-    if (installed && !m_journalOpened)
+    if (installed && !m_journalTimer->isActive())
         StartJournal();
     const QString state = m_units.state(unit);
     if (installed && m_unitsKnown && state != m_sounderState)
@@ -433,6 +443,10 @@ void frmMain::ReadSounderUnit()
         RequestSite();
     }
     RefreshRemote();
+    if (m_probeAgain) {
+        m_probeAgain = false;
+        ProbeSounderUnit();
+    }
 }
 
 /* The button and the session rows say what the unit is doing. A unit
@@ -501,32 +515,74 @@ void frmMain::ReadControl()
                                          : error.split(QLatin1Char('\n')).first()),
                 Qt::red);
     ProbeSounderUnit();
+    QTimer::singleShot(1500, this, SLOT(ProbeSounderUnit()));
 }
 
-/* Reopened after it dies, from where it stopped rather than with the last
- * lines again; the first open brings the last 300 so the pane is not empty. */
+/*
+ * The first open brings the last 300 entries so the pane is not empty. A
+ * reopen resumes right after the last entry read, by its cursor, so nothing
+ * written while the follower was down is lost or shown twice; with no entry
+ * read yet it takes everything since the first open.
+ */
 void frmMain::StartJournal()
 {
     if (!m_units.installed(QLatin1String("ionozond-sounder.service"))
             || m_journalProcess->state() != QProcess::NotRunning)
         return;
+    if (!m_journalSince.isValid())
+        m_journalSince = QDateTime::currentDateTimeUtc();
     m_journalRest.clear();
-    m_journalProcess->start(QLatin1String("journalctl"),
-                            QStringList() << QLatin1String("-u") << QLatin1String("ionozond-sounder.service")
-                                          << QLatin1String("-f") << QLatin1String("-n")
-                                          << QLatin1String(m_journalOpened ? "0" : "300")
-                                          << QLatin1String("-o") << QLatin1String("cat"));
+    QStringList args;
+    args << QLatin1String("-u") << QLatin1String("ionozond-sounder.service") << QLatin1String("-f")
+         << QLatin1String("-o") << QLatin1String("json");
+    if (!m_journalCursor.isEmpty())
+        args << QLatin1String("--after-cursor=") + m_journalCursor;
+    else if (m_journalOpened)
+        args << QString(QLatin1String("--since=@%1")).arg(m_journalSince.toSecsSinceEpoch());
+    else
+        args << QLatin1String("-n") << QLatin1String("300");
+    m_journalProcess->start(QLatin1String("journalctl"), args);
     m_journalOpened = true;
 }
 
+/* Tried again later and later, from 5 s to 5 min, so a journal that cannot
+ * be followed costs one line per attempt rather than one every 5 s. */
+void frmMain::JournalStopped()
+{
+    if (!m_units.installed(QLatin1String("ionozond-sounder.service")) || m_journalTimer->isActive())
+        return;
+    console(QString(QLatin1String("journalctl stopped following ionozond-sounder.service; "
+                                  "trying again in %1 s")).arg(m_journalDelay / 1000), Qt::red);
+    m_journalTimer->start(m_journalDelay);
+    m_journalDelay = qMin(m_journalDelay * 2, 300000);
+}
+
+/*
+ * Entries written before the console opened the journal are history: shown
+ * in the log pane in grey, but never taken as the sounder's present state --
+ * yesterday's failed sounding is not a failure today, and a capture that
+ * ended hours ago must not hold off loading new ones. STATUS lines are not
+ * log text, so a replayed one is dropped.
+ */
 void frmMain::ReadJournal()
 {
-    m_journalRest += QString::fromLocal8Bit(m_journalProcess->readAllStandardOutput());
-    QStringList lines = m_journalRest.split(QLatin1Char('\n'));
+    m_journalRest += m_journalProcess->readAllStandardOutput();
+    QList<QByteArray> lines = m_journalRest.split('\n');
     m_journalRest = lines.takeLast();
-    for (const QString &line : lines)
-        if (!line.trimmed().isEmpty())
-            takeSounderLine(line.trimmed());
+    for (const QByteArray &line : lines) {
+        const JournalLine entry(line);
+        if (!entry.cursor().isEmpty()) {
+            m_journalCursor = entry.cursor();
+            m_journalDelay = 5000;
+        }
+        const QString message = entry.message().trimmed();
+        if (message.isEmpty())
+            continue;
+        if (!entry.replayed(m_journalSince))
+            takeSounderLine(message);
+        else if (!message.startsWith(QLatin1String("STATUS ")))
+            console(message, Qt::gray);
+    }
 }
 
 void frmMain::ReadJournalError()
@@ -544,8 +600,10 @@ void frmMain::ReadJournalError()
  */
 void frmMain::RequestSite()
 {
-    if (m_siteReply)
+    if (m_siteReply) {
+        m_siteAgain = true;
         return;
+    }
     QString problem;
     if (m_agentConfigPath.isEmpty()) {
         problem = QString::fromUtf8("агент сайта не найден");
@@ -596,6 +654,10 @@ void frmMain::ReadSite()
         m_siteAge = report.age();
     }
     RefreshRemote();
+    if (m_siteAgain) {
+        m_siteAgain = false;
+        RequestSite();
+    }
 }
 
 void frmMain::RefreshRemote()
@@ -755,9 +817,11 @@ void frmMain::RefreshServices()
         const UnitRow &row = rows.at(i);
         QLabel *name = new QLabel(row.name, ui->fraServices);
         name->setProperty("role", QLatin1String("minor"));
-        grid->addWidget(name, i, 0);
+        name->setWordWrap(true);
+        grid->addWidget(name, 2 * i, 0, 1, 2);
         QLabel *text = new QLabel(row.text, ui->fraServices);
-        grid->addWidget(text, i, 1);
+        text->setWordWrap(true);
+        grid->addWidget(text, 2 * i + 1, 0, 1, 2);
         tint(text, row.level);
     }
 }

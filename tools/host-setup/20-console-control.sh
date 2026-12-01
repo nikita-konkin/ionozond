@@ -13,7 +13,7 @@
 #      address the console writes to ~/.config/dsChirp/sounder.env -- done by
 #      18-install-service.sh, which this runs;
 #   2. a polkit rule letting that user start, stop and restart this one unit,
-#      and nothing else, without a password;
+#      and nothing else, without a password, from its active local session;
 #   3. membership of systemd-journal, so journalctl shows the unit's lines.
 #
 # The user is the first argument, else whoever ran sudo. Group membership
@@ -75,11 +75,13 @@ else
         cat > "$RULE" <<EOF
 // Written by ionozond tools/host-setup/20-console-control.sh.
 // Lets the console's user start, stop and restart the sounder unit, and no
-// other unit, without a password.
+// other unit, without a password -- from the station's own active desktop
+// session only, where the console runs, not from a remote login.
 polkit.addRule(function(action, subject) {
     if (action.id == "org.freedesktop.systemd1.manage-units" &&
         action.lookup("unit") == "$UNIT" &&
-        subject.user == "$OPER") {
+        subject.user == "$OPER" &&
+        subject.local && subject.active) {
         var verb = action.lookup("verb");
         if (verb == "start" || verb == "stop" || verb == "restart") {
             return polkit.Result.YES;

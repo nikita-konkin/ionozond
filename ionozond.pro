@@ -69,6 +69,7 @@ SOURCES += \
     src/agentconfig.cpp \
     src/sitereport.cpp \
     src/remotecontrol.cpp \
+    src/journalline.cpp \
     src/frmmain.cpp
 
 HEADERS += \
@@ -115,6 +116,7 @@ HEADERS += \
     src/agentconfig.h \
     src/sitereport.h \
     src/remotecontrol.h \
+    src/journalline.h \
     src/frmmain.h
 
 FORMS += \
