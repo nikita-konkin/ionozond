@@ -61,7 +61,7 @@ QProgressBar { border: 1px solid rgb(110, 110, 110); border-radius: 2px; backgro
 QProgressBar::chunk { background-color: rgb(60, 130, 220); }</string>
        </property>
        <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
-       <layout class="QGridLayout" name="grdControlPart" columnstretch="0,1" rowstretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1">
+       <layout class="QGridLayout" name="grdControlPart" columnstretch="0,1" rowstretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1">
         <property name="leftMargin"><number>8</number></property>
         <property name="topMargin"><number>6</number></property>
         <property name="rightMargin"><number>8</number></property>
@@ -148,76 +148,94 @@ QProgressBar::chunk { background-color: rgb(60, 130, 220); }</string>
             </item>
           </layout>
          </item>
-         <item row="4" column="0" colspan="2">
+         <item row="4" column="1">
+          <widget class="QLabel" name="lblRemote">
+           <property name="text"><string>Удалённое управление: —</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="5" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+          <widget class="QLabel" name="lblSiteHead">
+           <property name="text"><string>Сайт</string></property>
+           <property name="role" stdset="0"><string>head</string></property>
+          </widget>
+         </item>
+         <item row="5" column="1">
+          <widget class="QLabel" name="lblSite">
+           <property name="text"><string>—</string></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="6" column="0" colspan="2">
           <widget class="QFrame" name="rule2">
            <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
            <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
           </widget>
          </item>
-         <item row="5" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="7" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblReceiverHead">
            <property name="text"><string>Приёмник</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="5" column="1">
+         <item row="7" column="1">
           <widget class="QLabel" name="lblReceiver">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="6" column="1">
+         <item row="8" column="1">
           <widget class="QLabel" name="lblClockSource">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="7" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="9" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblBuildHead">
            <property name="text"><string>Сборка</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="7" column="1">
+         <item row="9" column="1">
           <widget class="QLabel" name="lblBuild">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="8" column="0" colspan="2">
+         <item row="10" column="0" colspan="2">
           <widget class="QFrame" name="rule3">
            <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
            <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
           </widget>
          </item>
-         <item row="9" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="11" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblNextHead">
            <property name="text"><string>Следующее</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="9" column="1">
+         <item row="11" column="1">
           <widget class="QLabel" name="lblNext">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="10" column="1">
+         <item row="12" column="1">
           <widget class="QLabel" name="lblCountdown">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="11" column="1">
+         <item row="13" column="1">
           <widget class="QLabel" name="lblNextDetail">
            <property name="text"><string>—</string></property>
            <property name="role" stdset="0"><string>minor</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="12" column="0" colspan="2">
+         <item row="14" column="0" colspan="2">
           <widget class="QProgressBar" name="barRecording">
            <property name="minimumSize"><size><width>0</width><height>18</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>18</height></size></property>
@@ -227,20 +245,20 @@ QProgressBar::chunk { background-color: rgb(60, 130, 220); }</string>
            <property name="visible"><bool>false</bool></property>
           </widget>
          </item>
-         <item row="13" column="0" colspan="2">
+         <item row="15" column="0" colspan="2">
           <widget class="QFrame" name="rule4">
            <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
            <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
           </widget>
          </item>
-         <item row="14" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="16" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblSessions">
            <property name="text"><string>Сеансы</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="14" column="1">
+         <item row="16" column="1">
           <widget class="QFrame" name="fraSessions">
            <layout class="QVBoxLayout" name="verticalLayout_8">
             <property name="spacing"><number>2</number></property>
@@ -251,58 +269,58 @@ QProgressBar::chunk { background-color: rgb(60, 130, 220); }</string>
            </layout>
           </widget>
          </item>
-         <item row="15" column="0" colspan="2">
+         <item row="17" column="0" colspan="2">
           <widget class="QFrame" name="rule5">
            <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
            <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
           </widget>
          </item>
-         <item row="16" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="18" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblLastHead">
            <property name="text"><string>Последнее</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="16" column="1">
+         <item row="18" column="1">
           <widget class="QLabel" name="lblLast">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="17" column="1">
+         <item row="19" column="1">
           <widget class="QLabel" name="lblLastDetail">
            <property name="text"><string>—</string></property>
            <property name="role" stdset="0"><string>minor</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="18" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="20" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblTodayHead">
            <property name="text"><string>Сегодня</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="18" column="1">
+         <item row="20" column="1">
           <widget class="QLabel" name="lblToday">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="19" column="0" colspan="2">
+         <item row="21" column="0" colspan="2">
           <widget class="QFrame" name="rule6">
            <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
            <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
           </widget>
          </item>
-         <item row="20" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="22" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblDriveHead">
            <property name="text"><string>Диск</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="20" column="1">
+         <item row="22" column="1">
           <widget class="QProgressBar" name="barDrive">
            <property name="minimumSize"><size><width>0</width><height>10</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>10</height></size></property>
@@ -311,57 +329,57 @@ QProgressBar::chunk { background-color: rgb(60, 130, 220); }</string>
            <property name="textVisible"><bool>false</bool></property>
           </widget>
          </item>
-         <item row="21" column="1">
+         <item row="23" column="1">
           <widget class="QLabel" name="lblDrive">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="22" column="1">
+         <item row="24" column="1">
           <widget class="QLabel" name="lblDriveDays">
            <property name="text"><string>—</string></property>
            <property name="role" stdset="0"><string>minor</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="23" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="25" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblShmHead">
            <property name="text"><string>/dev/shm</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="23" column="1">
+         <item row="25" column="1">
           <widget class="QLabel" name="lblShm">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="24" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="26" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblNasHead">
            <property name="text"><string>NAS</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="24" column="1">
+         <item row="26" column="1">
           <widget class="QLabel" name="lblNas">
            <property name="text"><string>—</string></property>
            <property name="wordWrap"><bool>true</bool></property>
           </widget>
          </item>
-         <item row="25" column="0" colspan="2">
+         <item row="27" column="0" colspan="2">
           <widget class="QFrame" name="rule7">
            <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
            <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
           </widget>
          </item>
-         <item row="26" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="28" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblServicesHead">
            <property name="text"><string>Службы</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="26" column="1">
+         <item row="28" column="1">
           <widget class="QFrame" name="fraServices">
            <layout class="QGridLayout" name="grdServices" columnstretch="0,1">
             <property name="leftMargin"><number>0</number></property>
@@ -373,23 +391,23 @@ QProgressBar::chunk { background-color: rgb(60, 130, 220); }</string>
            </layout>
           </widget>
          </item>
-         <item row="27" column="0" colspan="2">
+         <item row="29" column="0" colspan="2">
           <widget class="QFrame" name="rule8">
            <property name="styleSheet"><string notr="true">border: none; border-top: 1px solid rgb(70, 70, 70); margin-top: 5px;</string></property>
            <property name="minimumSize"><size><width>0</width><height>11</height></size></property>
            <property name="maximumSize"><size><width>16777215</width><height>11</height></size></property>
           </widget>
          </item>
-         <item row="28" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+         <item row="30" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
           <widget class="QLabel" name="lblCpuHead">
            <property name="text"><string>ЦПУ</string></property>
            <property name="role" stdset="0"><string>head</string></property>
           </widget>
          </item>
-         <item row="28" column="1">
+         <item row="30" column="1">
           <widget class="CpuSparkline" name="cpuSparkline"/>
          </item>
-         <item row="29" column="0" colspan="2">
+         <item row="31" column="0" colspan="2">
           <spacer name="vspControlPart">
            <property name="orientation"><enum>Qt::Vertical</enum></property>
            <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>

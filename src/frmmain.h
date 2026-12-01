@@ -6,6 +6,7 @@
 #include "logtail.h"
 #include "qigframe.h"
 #include "sounderreport.h"
+#include "stationunits.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -77,10 +78,33 @@ private slots:
     void ReadUnits();
     void ReadUnitFiles();
     void ReadUnitShow();
+    /* The sounder unit and the site's agents, polled with one systemctl
+     * show; the START button follows what it says. */
+    void ProbeSounderUnit();
+    void ReadSounderUnit();
+    void ReadControl();
+    void StartJournal();
+    void ReadJournal();
+    void ReadJournalError();
+    void RequestSite();
+    void ReadSite();
 
 private:
     void seanseStart();
     void seanseStop();
+    /* What START and STOP do once ionozond-sounder.service is installed:
+     * ask systemd, through polkit, without waiting on the GUI thread. */
+    void serviceStart();
+    void serviceStop();
+    /* The checks and chirp_config.py every START needs, whoever runs the
+     * sounder. False when the operator cancelled or the file failed. */
+    bool prepareStart();
+    QString receiverName() const;
+    /* One line of the sounder's output, from its stdout or its journal:
+     * a STATUS line for the panel, anything else for the log pane. */
+    void takeSounderLine(const QString &line);
+    void ShowSounderState();
+    void RefreshRemote();
     bool CreateConfigFile();
     /* Write chirp_config.py and, if a sounder is running, say that it is
      * still using what it started with. */
@@ -113,9 +137,6 @@ private:
     void CreateSessionRows();
     /* Rebuild everything the schedule decides, after it has been edited. */
     void RebuildStations(const QString &reason = QString());
-    /* True when the systemd unit holds the radio, in which case the console's
-     * own m_running says nothing about whether a change has been applied. */
-    static bool sounderServiceActive();
     /* Captures in one day directory as .lfs paths, found through either the
      * capture or its sidecar, so a pruned archive stays visible. */
     static QStringList CapturesIn(const class QDir &day, const QString &station);
@@ -162,6 +183,23 @@ private:
     QString    m_unitsText;
     QString    m_unitFilesText;
     QString    m_showText;
+    QProcess  *m_probeProcess;
+    QProcess  *m_controlProcess;
+    QProcess  *m_journalProcess;
+    class QTimer *m_probeTimer;
+    class QTimer *m_siteTimer;
+    class QNetworkAccessManager *m_network;
+    class QNetworkReply *m_siteReply;
+    StationUnits m_units;
+    bool       m_unitsKnown;
+    bool       m_journalOpened;
+    QString    m_journalRest;
+    QString    m_sounderState;
+    QString    m_controlVerb;
+    QString    m_agentConfigPath;
+    QString    m_agentStation;
+    QString    m_agentTarget;
+    qint64     m_siteAge;
 
     QString m_soundAppFileName;
     QString m_configFileName;
