@@ -52,8 +52,10 @@ fi
 
 # The receiver chosen in the console's parameters dialog. It replaces the
 # station's SOUNDER_ARGS for that launch, and leaves the radio's address to
-# RADIO_ADDR and JUMBO below, so the dialog never hard-codes a network. Unset,
-# as for the service, the station's own settings stand.
+# RADIO_ADDR and JUMBO below, so the dialog never hard-codes a network. The
+# console passes it in the environment of its own child, and to the service
+# through ~/.config/dsChirp/sounder.env, which the unit reads after
+# /etc/default/ionozond. Unset, the station's own settings stand.
 case "${SOUNDER_RECEIVER:-}" in
     '') ;;
     hackrf) SOUNDER_ARGS="--hackrf --hackrf-gain 24" ;;

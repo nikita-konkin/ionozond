@@ -147,13 +147,29 @@ capture: its filter, an exact re-cut, and the power it re-derives. Set
 capture that ages out goes by the same rule, and one whose archive still lacks
 its window has one cut first.
 
-Two ways to run it, never both at once, since both open the same radio:
+On a station it runs as `ionozond-sounder.service`, so closing the console
+does not stop sounding, a reboot restarts it, and the site's agent sees and
+drives the same unit. Install it with `tools/host-setup/18-install-service.sh`,
+which writes the site settings to `/etc/default/ionozond`, then let the
+console drive it with `tools/host-setup/20-console-control.sh`.
 
-- **From the console**: set `tools/sounder.sh` as *Программа зондирования* and
-  press START.
-- **Unattended**, as `ionozond-sounder.service`. Install it with
-  `tools/host-setup/18-install-service.sh`, which writes the site settings to
-  `/etc/default/ionozond`.
+Once the unit is installed, the console's START and STOP run
+`systemctl start|stop ionozond-sounder.service` (allowed without a password by
+the polkit rule from script 20), the button follows the unit's real state
+whoever changed it, and the log pane and the right panel follow the unit's
+journal. Where the unit is not installed, START still launches
+*Программа зондирования* (`tools/sounder.sh`) as the console's own child, and
+the console says so once in its log. Never both at once, since both open the
+same radio; `sounder.sh` refuses to start while the service is active.
+
+The panel's «Сайт» line shows how long ago the site last heard from this
+station (`GET <server_url>/stations`, every 30 s), red past ten minutes or when
+the site cannot be reached. «Удалённое управление» is on only when the sounder
+is installed as the service, `chirp-agent` or `chirp-live` is running, the
+agent's `target` is `ionozond-sounder.service`, and that last report is under
+ten minutes old; otherwise it names the first reason it is off. Station name,
+server and target come from the agent's config, found through `AGENT_CONFIG=`
+in the agent unit's environment; its token is never read into the console.
 
 ### Receivers
 
@@ -161,8 +177,16 @@ The parameters dialog's *Приёмник* chooses the radio for a console launc
 `tools/sounder.sh` gets the choice as `SOUNDER_RECEIVER` and turns it into
 arguments; `RADIO_ADDR` and `JUMBO` come from `/etc/default/ionozond`. The
 console USRP address field overrides `RADIO_ADDR` when non-empty; an empty
-field leaves the station default in effect. The service ignores the dialog and runs what that file
-says.
+field leaves the station default in effect.
+
+The service gets the same choice. Before `systemctl start` the console writes
+`~/.config/dsChirp/sounder.env` (beside `config.ini`) with `SOUNDER_RECEIVER`
+and, when the address field is not empty, `RADIO_ADDR`. The unit reads it with
+`EnvironmentFile=-` after `/etc/default/ionozond`, so the dialog's address wins
+and the radio-link check before start pings the right address. A drop-in
+would need root; this file belongs to the console's user. The path is
+absolute in the installed unit, rewritten for the operator by scripts 18 and
+20. Delete the file and the service runs what `/etc/default/ionozond` says.
 
 | Choice | Arguments | Time from |
 |---|---|---|

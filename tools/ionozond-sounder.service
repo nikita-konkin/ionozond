@@ -7,10 +7,11 @@
 #   systemctl status ionozond-sounder
 #   journalctl -u ionozond-sounder -f
 #
-# NOT alongside the console's START button. Both open the same radio, and the
-# second one to try will fail. Use the service for unattended operation and the
-# console for looking at what it produced; press START only when the service is
-# stopped.
+# The console drives this unit: its START and STOP run systemctl start|stop
+# (allowed without a password by the polkit rule from 20-console-control.sh),
+# and its log pane follows this unit's journal. Where the unit is not
+# installed the console runs sounder.sh itself instead; never both at once,
+# since both open the same radio.
 Description=ionozond chirp sounder
 Documentation=https://github.com/nikita-konkin/ionozond
 After=network-online.target
@@ -23,6 +24,14 @@ Type=simple
 # Written by 18-install-service.sh; edit it rather than this unit, so an
 # upgrade does not overwrite the station's own values.
 EnvironmentFile=/etc/default/ionozond
+
+# The receiver (SOUNDER_RECEIVER) and radio address (RADIO_ADDR) chosen in the
+# console's parameters dialog, written by the console before it starts this
+# unit. Read after the site settings, so the dialog's address wins, also for
+# the ping below. Optional: without it the site settings stand. A drop-in
+# would need root; this file is the operator's. The installed copy names the
+# operator's home -- 18-install-service.sh rewrites the path.
+EnvironmentFile=-/home/samsung/.config/dsChirp/sounder.env
 
 # Tells sounder.sh that this invocation IS the service, so its "already
 # running" guard does not fire on itself.

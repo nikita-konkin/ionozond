@@ -17,6 +17,11 @@
 #include "stationdefaults.h"
 #include "stationstack.h"
 #include "unitstatus.h"
+#include "agentconfig.h"
+#include "remotecontrol.h"
+#include "sitereport.h"
+#include "sounderenvfile.h"
+#include "journalline.h"
 
 #include <QApplication>
 #include <QDir>
@@ -31,6 +36,9 @@
 #include <QCloseEvent>
 #include <QSet>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcessEnvironment>
 #include "sounderenvironment.h"
 #include <QSizePolicy>
@@ -72,7 +80,22 @@ frmMain::frmMain(QWidget *parent)
       m_sounderCapturing(false),
       m_scanTimer(0),
       m_liveTimer(0),
-      m_stations(0)
+      m_stations(0),
+      m_probeProcess(0),
+      m_controlProcess(0),
+      m_journalProcess(0),
+      m_probeTimer(0),
+      m_siteTimer(0),
+      m_network(0),
+      m_siteReply(0),
+      m_units(QString()),
+      m_unitsKnown(false),
+      m_journalOpened(false),
+      m_journalDelay(5000),
+      m_journalTimer(0),
+      m_probeAgain(false),
+      m_siteAgain(false),
+      m_siteAge(-1)
 {
     ui->setupUi(this);
 
@@ -129,6 +152,46 @@ frmMain::frmMain(QWidget *parent)
     m_unitShowProcess = new QProcess(this);
     connect(m_unitShowProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(ReadUnitShow()));
     connect(m_unitShowProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), this, SLOT(ReadUnitShow()));
+
+    /*
+     * On a station the sounder is ionozond-sounder.service, not a child of
+     * this window: closing the console must not stop sounding, a reboot must
+     * restart it, and the site's agent must see and drive the same unit. So
+     * START and STOP ask systemd, the button follows the unit's real state
+     * whoever changed it, and the log pane follows the unit's journal. None
+     * of it waits on the GUI thread.
+     */
+    m_probeProcess = new QProcess(this);
+    connect(m_probeProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(ReadSounderUnit()));
+    connect(m_probeProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), this, SLOT(ReadSounderUnit()));
+    m_controlProcess = new QProcess(this);
+    connect(m_controlProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(ReadControl()));
+    connect(m_controlProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            console(QString(QLatin1String("systemctl %1 ionozond-sounder.service did not run: %2"))
+                        .arg(m_controlVerb, m_controlProcess->errorString()), Qt::red);
+    });
+    m_journalProcess = new QProcess(this);
+    connect(m_journalProcess, SIGNAL(readyReadStandardOutput()), this, SLOT(ReadJournal()));
+    connect(m_journalProcess, SIGNAL(readyReadStandardError()), this, SLOT(ReadJournalError()));
+    connect(m_journalProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(JournalStopped()));
+    connect(m_journalProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            JournalStopped();
+    });
+    m_journalTimer = new QTimer(this);
+    m_journalTimer->setSingleShot(true);
+    connect(m_journalTimer, SIGNAL(timeout()), this, SLOT(StartJournal()));
+    m_probeTimer = new QTimer(this);
+    m_probeTimer->setInterval(5000);
+    connect(m_probeTimer, SIGNAL(timeout()), this, SLOT(ProbeSounderUnit()));
+    m_probeTimer->start();
+    m_network = new QNetworkAccessManager(this);
+    m_siteTimer = new QTimer(this);
+    m_siteTimer->setInterval(30000);
+    connect(m_siteTimer, SIGNAL(timeout()), this, SLOT(RequestSite()));
+    m_siteTimer->start();
+    ProbeSounderUnit();
 
     /* The clock drives everything time-dependent. */
     connect(ui->lcdClock, SIGNAL(timeChanged(QDateTime)),
@@ -220,7 +283,7 @@ void frmMain::RebuildStations(const QString &reason)
         console(QLatin1String("*** the sounder is still running the previous "
                               "schedule -- STOP and START to apply this one"),
                 Qt::red);
-    } else if (sounderServiceActive()) {
+    } else if (m_serviceActive) {
         /*
          * Without this the trap is silent. The console writes chirp_config.py
          * when a dialog is accepted, but a sounder already running has read the
@@ -235,17 +298,6 @@ void frmMain::RebuildStations(const QString &reason)
         console(QLatin1String("***   sudo systemctl restart ionozond-sounder"),
                 Qt::red);
     }
-}
-
-/* Is the systemd unit running? False when systemd is absent, which is the
- * right answer for anyone running the sounder by hand. */
-bool frmMain::sounderServiceActive()
-{
-    return QProcess::execute(QLatin1String("systemctl"),
-                             QStringList()
-                                 << QLatin1String("is-active")
-                                 << QLatin1String("--quiet")
-                                 << QLatin1String("ionozond-sounder")) == 0;
 }
 
 void frmMain::CreateControlPanel()
@@ -284,7 +336,6 @@ void frmMain::RefreshStation()
     const QStringList lines = m_chirpLog.lines();
     for (const QString &line : lines)
         m_report.take(line, now);
-    m_serviceActive = sounderServiceActive();
     const Receiver receiver(m_settings->value(QLatin1String("receiver_backend"), 4).toInt(),
                             m_settings->value(QLatin1String("radio_addr")).toString().trimmed(),
                             StationDefaults(QLatin1String("/etc/default/ionozond")));
@@ -343,6 +394,280 @@ void frmMain::RefreshStation()
                               .arg(synced.isValid() ? synced.toUTC().toString(QLatin1String("hh:mm")) : QString::fromUtf8("—"))
                               .arg(waiting));
     tint(ui->lblNas, nas.behind(dayPath, now) ? 1 : 0);
+}
+
+/* ------------------------------------------------------------------ *
+ * ionozond-sounder.service, its journal, and the site
+ * ------------------------------------------------------------------ */
+
+/* A probe asked for while one runs is not dropped: it runs as soon as the
+ * running one has been read, so a state change after STOP is not missed. */
+void frmMain::ProbeSounderUnit()
+{
+    if (m_probeProcess->state() != QProcess::NotRunning) {
+        m_probeAgain = true;
+        return;
+    }
+    m_probeProcess->start(QLatin1String("systemctl"),
+                          QStringList() << QLatin1String("show") << QLatin1String("-p")
+                                        << QLatin1String("Id,LoadState,ActiveState,Environment")
+                                        << QLatin1String("ionozond-sounder.service")
+                                        << QLatin1String("chirp-agent.service")
+                                        << QLatin1String("chirp-live.service"));
+}
+
+void frmMain::ReadSounderUnit()
+{
+    if (m_probeProcess->state() != QProcess::NotRunning)
+        return;
+    m_units = StationUnits(QString::fromLocal8Bit(m_probeProcess->readAllStandardOutput()));
+    const QString unit = QLatin1String("ionozond-sounder.service");
+    const bool installed = m_units.installed(unit);
+    if (!installed && !m_unitsKnown)
+        console(QLatin1String("ionozond-sounder.service is not installed, so START runs the "
+                              "sounding program as the console's own child process"), Qt::yellow);
+    if (installed && !m_journalTimer->isActive())
+        StartJournal();
+    const QString state = m_units.state(unit);
+    if (installed && m_unitsKnown && state != m_sounderState)
+        console(QString(QLatin1String("ionozond-sounder.service is %1")).arg(state), Qt::gray);
+    m_sounderState = state;
+    m_unitsKnown = true;
+    m_serviceActive = m_units.running(unit);
+    ShowSounderState();
+    QString config = m_units.environment(QLatin1String("chirp-agent.service"), QLatin1String("AGENT_CONFIG"));
+    if (config.isEmpty())
+        config = m_units.environment(QLatin1String("chirp-live.service"), QLatin1String("AGENT_CONFIG"));
+    if (config != m_agentConfigPath) {
+        m_agentConfigPath = config;
+        RequestSite();
+    }
+    RefreshRemote();
+    if (m_probeAgain) {
+        m_probeAgain = false;
+        ProbeSounderUnit();
+    }
+}
+
+/* The button and the session rows say what the unit is doing. A unit
+ * finishing its last sounding after STOP shows START, which queues a start
+ * behind the stop. Left alone while the console's own child runs. */
+void frmMain::ShowSounderState()
+{
+    if (!m_units.installed(QLatin1String("ionozond-sounder.service"))
+            || m_soundProcess->state() != QProcess::NotRunning)
+        return;
+    const bool running = m_serviceActive && m_sounderState != QLatin1String("deactivating");
+    if (running != m_running)
+        for (int i = 0; i < m_sessionWidgets.size(); ++i)
+            m_sessionWidgets.at(i)->SetActive(running);
+    m_running = running;
+    ui->btnStartStop->setIcon(QIcon(running ? QLatin1String(":/img/stop_red.png")
+                                            : QLatin1String(":/img/play_green.png")));
+}
+
+void frmMain::serviceStart()
+{
+    console(QLatin1String("=== START ==="), Qt::green);
+    if (m_controlProcess->state() != QProcess::NotRunning) {
+        console(QLatin1String("systemctl is still busy with the previous request"), Qt::yellow);
+        return;
+    }
+    if (!prepareStart())
+        return;
+    const QString env = QDir(homePath()).filePath(QLatin1String(".config/dsChirp/sounder.env"));
+    if (!SounderEnvFile(env).write(receiverName(),
+                                   m_settings->value(QLatin1String("radio_addr")).toString().trimmed())) {
+        console(QString(QLatin1String("cannot write %1, so the service would not get the receiver "
+                                      "and address from the dialog")).arg(env), Qt::red);
+        return;
+    }
+    m_controlVerb = QLatin1String("start");
+    m_controlProcess->start(QLatin1String("systemctl"),
+                            QStringList() << QLatin1String("--no-ask-password") << QLatin1String("--no-block")
+                                          << m_controlVerb << QLatin1String("ionozond-sounder.service"));
+    console(QLatin1String("systemctl start ionozond-sounder.service"), Qt::gray);
+}
+
+void frmMain::serviceStop()
+{
+    console(QLatin1String("=== STOP ==="), Qt::red);
+    if (m_controlProcess->state() != QProcess::NotRunning) {
+        console(QLatin1String("systemctl is still busy with the previous request"), Qt::yellow);
+        return;
+    }
+    m_report = SounderReport();
+    m_controlVerb = QLatin1String("stop");
+    m_controlProcess->start(QLatin1String("systemctl"),
+                            QStringList() << QLatin1String("--no-ask-password") << QLatin1String("--no-block")
+                                          << m_controlVerb << QLatin1String("ionozond-sounder.service"));
+    console(QLatin1String("systemctl stop ionozond-sounder.service -- the sounding in progress "
+                          "is finished first"), Qt::gray);
+}
+
+void frmMain::ReadControl()
+{
+    const QString error = QString::fromLocal8Bit(m_controlProcess->readAllStandardError()).trimmed();
+    if (m_controlProcess->exitStatus() != QProcess::NormalExit || m_controlProcess->exitCode() != 0)
+        console(QString(QLatin1String("systemctl %1 ionozond-sounder.service failed: %2"))
+                    .arg(m_controlVerb,
+                         error.isEmpty() ? QString(QLatin1String("exit code %1")).arg(m_controlProcess->exitCode())
+                                         : error.split(QLatin1Char('\n')).first()),
+                Qt::red);
+    ProbeSounderUnit();
+    QTimer::singleShot(1500, this, SLOT(ProbeSounderUnit()));
+}
+
+/*
+ * The first open brings the last 300 entries so the pane is not empty. A
+ * reopen resumes right after the last entry read, by its cursor, so nothing
+ * written while the follower was down is lost or shown twice; with no entry
+ * read yet it takes everything since the first open.
+ */
+void frmMain::StartJournal()
+{
+    if (!m_units.installed(QLatin1String("ionozond-sounder.service"))
+            || m_journalProcess->state() != QProcess::NotRunning)
+        return;
+    if (!m_journalSince.isValid())
+        m_journalSince = QDateTime::currentDateTimeUtc();
+    m_journalRest.clear();
+    QStringList args;
+    args << QLatin1String("-u") << QLatin1String("ionozond-sounder.service") << QLatin1String("-f")
+         << QLatin1String("-o") << QLatin1String("json");
+    if (!m_journalCursor.isEmpty())
+        args << QLatin1String("--after-cursor=") + m_journalCursor;
+    else if (m_journalOpened)
+        args << QString(QLatin1String("--since=@%1")).arg(m_journalSince.toSecsSinceEpoch());
+    else
+        args << QLatin1String("-n") << QLatin1String("300");
+    m_journalProcess->start(QLatin1String("journalctl"), args);
+    m_journalOpened = true;
+}
+
+/* Tried again later and later, from 5 s to 5 min, so a journal that cannot
+ * be followed costs one line per attempt rather than one every 5 s. */
+void frmMain::JournalStopped()
+{
+    if (!m_units.installed(QLatin1String("ionozond-sounder.service")) || m_journalTimer->isActive())
+        return;
+    console(QString(QLatin1String("journalctl stopped following ionozond-sounder.service; "
+                                  "trying again in %1 s")).arg(m_journalDelay / 1000), Qt::red);
+    m_journalTimer->start(m_journalDelay);
+    m_journalDelay = qMin(m_journalDelay * 2, 300000);
+}
+
+/*
+ * Entries written before the console opened the journal are history: shown
+ * in the log pane in grey, but never taken as the sounder's present state --
+ * yesterday's failed sounding is not a failure today, and a capture that
+ * ended hours ago must not hold off loading new ones. STATUS lines are not
+ * log text, so a replayed one is dropped.
+ */
+void frmMain::ReadJournal()
+{
+    m_journalRest += m_journalProcess->readAllStandardOutput();
+    QList<QByteArray> lines = m_journalRest.split('\n');
+    m_journalRest = lines.takeLast();
+    for (const QByteArray &line : lines) {
+        const JournalLine entry(line);
+        if (!entry.cursor().isEmpty()) {
+            m_journalCursor = entry.cursor();
+            m_journalDelay = 5000;
+        }
+        const QString message = entry.message().trimmed();
+        if (message.isEmpty())
+            continue;
+        if (!entry.replayed(m_journalSince))
+            takeSounderLine(message);
+        else if (!message.startsWith(QLatin1String("STATUS ")))
+            console(message, Qt::gray);
+    }
+}
+
+void frmMain::ReadJournalError()
+{
+    const QString text = QString::fromLocal8Bit(m_journalProcess->readAllStandardError()).trimmed();
+    if (!text.isEmpty())
+        console(QLatin1String("journalctl: ") + text, Qt::red);
+}
+
+/*
+ * The site's view of this station, from the agent's own config: which name
+ * it reports under and where the server is. The config is read afresh each
+ * time, so an edited agent.json shows within one poll. Its token is parsed
+ * past and never kept.
+ */
+void frmMain::RequestSite()
+{
+    if (m_siteReply) {
+        m_siteAgain = true;
+        return;
+    }
+    QString problem;
+    if (m_agentConfigPath.isEmpty()) {
+        problem = QString::fromUtf8("агент сайта не найден");
+        m_agentTarget.clear();
+    } else {
+        QFile file(m_agentConfigPath);
+        if (!file.open(QIODevice::ReadOnly)) {
+            problem = QString::fromUtf8("конфиг агента не читается");
+        } else {
+            const AgentConfig agent(file.readAll());
+            m_agentStation = agent.station();
+            m_agentTarget = agent.target();
+            if (m_agentStation.isEmpty() || agent.stations().isEmpty()) {
+                problem = QString::fromUtf8("в конфиге агента нет station или server_url");
+            } else {
+                QNetworkRequest request(agent.stations());
+                request.setTransferTimeout(10000);
+                m_siteReply = m_network->get(request);
+                connect(m_siteReply, SIGNAL(finished()), this, SLOT(ReadSite()));
+                return;
+            }
+        }
+    }
+    ui->lblSite->setText(problem);
+    ui->lblSite->setToolTip(m_agentConfigPath);
+    tint(ui->lblSite, 2);
+    m_siteAge = -1;
+    RefreshRemote();
+}
+
+void frmMain::ReadSite()
+{
+    QNetworkReply *reply = m_siteReply;
+    m_siteReply = 0;
+    reply->deleteLater();
+    if (reply->error() != QNetworkReply::NoError) {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        ui->lblSite->setText(status > 0 ? QString::fromUtf8("сайт недоступен · HTTP %1").arg(status)
+                                        : QString::fromUtf8("сайт недоступен"));
+        ui->lblSite->setToolTip(reply->errorString());
+        tint(ui->lblSite, 2);
+        m_siteAge = -1;
+    } else {
+        const SiteReport report(reply->readAll(), m_agentStation, QDateTime::currentDateTimeUtc());
+        ui->lblSite->setText(report.text());
+        ui->lblSite->setToolTip(m_agentStation);
+        tint(ui->lblSite, report.level());
+        m_siteAge = report.age();
+    }
+    RefreshRemote();
+    if (m_siteAgain) {
+        m_siteAgain = false;
+        RequestSite();
+    }
+}
+
+void frmMain::RefreshRemote()
+{
+    const RemoteControl remote(m_units.installed(QLatin1String("ionozond-sounder.service")),
+                               m_units.running(QLatin1String("chirp-agent.service"))
+                                   || m_units.running(QLatin1String("chirp-live.service")),
+                               m_agentTarget, m_siteAge);
+    ui->lblRemote->setText(remote.text());
+    tint(ui->lblRemote, remote.on() ? 0 : 1);
 }
 
 void frmMain::RefreshClock(const QDateTime &now)
@@ -492,9 +817,11 @@ void frmMain::RefreshServices()
         const UnitRow &row = rows.at(i);
         QLabel *name = new QLabel(row.name, ui->fraServices);
         name->setProperty("role", QLatin1String("minor"));
-        grid->addWidget(name, i, 0);
+        name->setWordWrap(true);
+        grid->addWidget(name, 2 * i, 0, 1, 2);
         QLabel *text = new QLabel(row.text, ui->fraServices);
-        grid->addWidget(text, i, 1);
+        text->setWordWrap(true);
+        grid->addWidget(text, 2 * i + 1, 0, 1, 2);
         tint(text, row.level);
     }
 }
@@ -864,6 +1191,11 @@ frmMain::~frmMain()
         m_soundProcess->kill();
         m_soundProcess->waitForFinished(5000);
     }
+    if (m_journalProcess && m_journalProcess->state() != QProcess::NotRunning) {
+        m_journalProcess->disconnect(this);
+        m_journalProcess->kill();
+        m_journalProcess->waitForFinished(1000);
+    }
     delete ui;
 }
 
@@ -1026,16 +1358,27 @@ void frmMain::console(const QString &text, const QColor &colour)
 
 void frmMain::on_btnStartStop_clicked()
 {
+    if (!m_unitsKnown) {
+        console(QLatin1String("the state of ionozond-sounder.service is not known yet; press again in a moment"),
+                Qt::yellow);
+        return;
+    }
+    if (m_units.installed(QLatin1String("ionozond-sounder.service"))
+            && m_soundProcess->state() == QProcess::NotRunning) {
+        if (m_running)
+            serviceStop();
+        else
+            serviceStart();
+        return;
+    }
     if (m_running)
         seanseStop();
     else
         seanseStart();
 }
 
-void frmMain::seanseStart()
+bool frmMain::prepareStart()
 {
-    console(QLatin1String("=== START ==="), Qt::green);
-
     /* An error here is a sounder that will not start, crash on the first
      * capture, or record nothing usable: worth one question. */
     if (CheckSettings(false) > 0
@@ -1046,14 +1389,33 @@ void frmMain::seanseStart()
                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
                != QMessageBox::Yes) {
         console(QLatin1String("START cancelled."), Qt::yellow);
-        return;
+        return false;
     }
 
     if (!CreateConfigFile()) {
         console(QLatin1String("Error writing configuration file"), Qt::red);
-        return;
+        return false;
     }
     CreateActiveSchedule();
+    return true;
+}
+
+/* The receiver chosen in the parameters dialog, in the order of its combo
+ * box. sounder.sh turns the name into arguments; the last entry, and any
+ * index past it, is empty and leaves the station's own settings. */
+QString frmMain::receiverName() const
+{
+    const QStringList receivers = QStringList()
+        << QLatin1String("hackrf") << QLatin1String("n210")
+        << QLatin1String("n210-gpsdo") << QLatin1String("hackrf-usrp-time");
+    return receivers.value(m_settings->value(QLatin1String("receiver_backend"), receivers.size()).toInt());
+}
+
+void frmMain::seanseStart()
+{
+    console(QLatin1String("=== START ==="), Qt::green);
+    if (!prepareStart())
+        return;
 
     /* DSCHIRP_ARGS_TO_SOUNDER: the original launched the sounding program with
      * no arguments, because gr-juha's chirp.py imported chirp_config from its
@@ -1066,18 +1428,10 @@ void frmMain::seanseStart()
             args << m_configFileName;
         args << getBaseSoundParams().dataDir;
 
-        /* The receiver chosen in the parameters dialog, in the order of its
-         * combo box. sounder.sh turns the name into arguments and takes the
-         * radio's address from the station default unless the operator set
-         * an address in the dialog; the last receiver leaves the defaults. */
-        const QStringList receivers = QStringList()
-            << QLatin1String("hackrf") << QLatin1String("n210")
-            << QLatin1String("n210-gpsdo") << QLatin1String("hackrf-usrp-time");
+        /* sounder.sh takes the radio's address from the station default
+         * unless the operator set an address in the dialog. */
         QProcessEnvironment sounderEnv = QProcessEnvironment::systemEnvironment();
-        sounderEnv.insert(QLatin1String("SOUNDER_RECEIVER"),
-                          receivers.value(m_settings->value(
-                              QLatin1String("receiver_backend"),
-                              receivers.size()).toInt()));
+        sounderEnv.insert(QLatin1String("SOUNDER_RECEIVER"), receiverName());
         sounderEnv = sounderEnvironmentWithRadioAddress(sounderEnv,
             m_settings->value(QLatin1String("radio_addr")).toString().trimmed());
         m_soundProcess->setProcessEnvironment(sounderEnv);
@@ -1220,12 +1574,16 @@ void frmMain::ReadConsole()
     const QStringList lines = text.split(QLatin1Char('\n'));
     for (int i = 0; i < lines.size(); ++i) {
         const QString line = lines.at(i).trimmed();
-        if (line.isEmpty())
-            continue;
-        m_report.take(line, QDateTime::currentDateTimeUtc());
-        if (!handleStatusLine(line))
-            console(line, Qt::green);
+        if (!line.isEmpty())
+            takeSounderLine(line);
     }
+}
+
+void frmMain::takeSounderLine(const QString &line)
+{
+    m_report.take(line, QDateTime::currentDateTimeUtc());
+    if (!handleStatusLine(line))
+        console(line, Qt::green);
 }
 
 void frmMain::ReadConsoleError()

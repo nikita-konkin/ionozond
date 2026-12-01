@@ -155,6 +155,7 @@ else
     sed -e "s#^WorkingDirectory=.*#WorkingDirectory=$HOME_DIR/projects/ionozond#" \
         -e "s#^User=.*#User=$OPER#" \
         -e "s#^Group=.*#Group=$OPER#" \
+        -e "s#^EnvironmentFile=-.*/sounder.env#EnvironmentFile=-$HOME_DIR/.config/dsChirp/sounder.env#" \
         "$UNIT_SRC" > "$UNIT_DST"
     chmod 0644 "$UNIT_DST"
     say "  installed"

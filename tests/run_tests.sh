@@ -214,5 +214,36 @@ g++ $CXXFLAGS $QT_INC -o "$BUILD/test_receiver" \
 "$BUILD/test_receiver" || rc=1
 
 echo
+echo "=== test_sounderenvfile ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_sounderenvfile"     "$SRC/tests/test_sounderenvfile.cpp" "$SRC/src/sounderenvfile.cpp" $QT_LIB || exit 1
+"$BUILD/test_sounderenvfile" || rc=1
+
+echo
+echo "=== test_stationunits ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_stationunits"     "$SRC/tests/test_stationunits.cpp" "$SRC/src/stationunits.cpp" $QT_LIB || exit 1
+"$BUILD/test_stationunits" || rc=1
+
+echo
+echo "=== test_agentconfig ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_agentconfig"     "$SRC/tests/test_agentconfig.cpp" "$SRC/src/agentconfig.cpp" $QT_LIB || exit 1
+"$BUILD/test_agentconfig" || rc=1
+
+echo
+echo "=== test_sitereport ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_sitereport"     "$SRC/tests/test_sitereport.cpp" "$SRC/src/sitereport.cpp" $QT_LIB || exit 1
+"$BUILD/test_sitereport" || rc=1
+
+echo
+echo "=== test_remotecontrol ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_remotecontrol"     "$SRC/tests/test_remotecontrol.cpp" "$SRC/src/remotecontrol.cpp" $QT_LIB || exit 1
+"$BUILD/test_remotecontrol" || rc=1
+
+echo
+echo "=== test_journalline ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_journalline" \
+    "$SRC/tests/test_journalline.cpp" "$SRC/src/journalline.cpp" $QT_LIB || exit 1
+"$BUILD/test_journalline" || rc=1
+
+echo
 [ $rc -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
 exit $rc
