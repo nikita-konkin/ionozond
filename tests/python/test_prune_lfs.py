@@ -1,4 +1,5 @@
 import os
+import shutil
 import time
 
 import echo_window
@@ -39,6 +40,55 @@ def aged(capture, hours=2.0, **kwargs):
     then = time.time() - hours * 3600.0
     os.utime(lfs, (then, then))
     return lfs, archive
+
+
+def on_the_nas(nas_root, archive, lfs=None, day="2026.11.30"):
+    """The archive as the NAS holds it, and the local one gone.
+
+    With `lfs`, the copy also gets its echo window, cut from the capture as
+    the NAS would never be able to do for itself.
+    """
+    folder = os.path.join(str(nas_root), day)
+    os.makedirs(folder)
+    copy = os.path.join(folder, os.path.basename(archive))
+    shutil.copyfile(archive, copy)
+    os.remove(archive)
+    if lfs is not None:
+        echo_window.write(lfs, into=copy, check=True)
+    return copy
+
+
+def test_a_capture_is_released_against_its_sound_nas_copy(capture, tmp_path):
+    lfs, archive = aged(capture, tx="NIC2", name="NIC2_20261130_120015.lfs")
+    on_the_nas(tmp_path / "nas", archive, lfs)
+    ok, why = prune_lfs.classify(lfs, os.path.getmtime(lfs), time.time(),
+                                 window=True, nas_dest=str(tmp_path / "nas"))
+    assert (ok, why) == (True, prune_lfs.NAS_COPY), "a capture whose archived voltage lives only on the NAS was kept: %r" % why
+
+
+def test_a_capture_whose_nas_copy_lacks_its_window_is_kept(capture, tmp_path):
+    lfs, archive = aged(capture, tx="NIC2", name="NIC2_20261130_120015.lfs")
+    on_the_nas(tmp_path / "nas", archive)
+    ok, why = prune_lfs.classify(lfs, os.path.getmtime(lfs), time.time(),
+                                 window=True, nas_dest=str(tmp_path / "nas"))
+    assert (ok, why) == (False, prune_lfs.NAS_NO_WINDOW), "a capture went although its NAS archive has no echo window: %r" % why
+
+
+def test_a_capture_is_kept_when_the_nas_has_no_archive(capture, tmp_path):
+    lfs, archive = aged(capture, tx="NIC2", name="NIC2_20261130_120015.lfs")
+    os.makedirs(os.path.join(str(tmp_path / "nas"), "2026.11.30"))
+    os.remove(archive)
+    ok, why = prune_lfs.classify(lfs, os.path.getmtime(lfs), time.time(),
+                                 window=True, nas_dest=str(tmp_path / "nas"))
+    assert (ok, why) == (False, "no .h5 archive"), "a capture was released although neither disk holds its archive: %r" % why
+
+
+def test_a_capture_whose_archive_is_gone_stays_when_no_nas_is_configured(capture):
+    lfs, archive = aged(capture, tx="NIC2", name="NIC2_20261130_120015.lfs")
+    os.remove(archive)
+    ok, why = prune_lfs.classify(lfs, os.path.getmtime(lfs), time.time(),
+                                 window=True)
+    assert (ok, why) == (False, "no .h5 archive"), "a capture without its archive was released on a station with no NAS: %r" % why
 
 
 def test_capture_without_its_window_is_not_released(capture):
