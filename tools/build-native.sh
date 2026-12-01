@@ -65,7 +65,13 @@ if ! make -j"$(nproc)" >/tmp/make-native.log 2>&1; then
     echo "  full log: /tmp/make-native.log"
     exit 1
 fi
-echo "  built $BUILD/ionozond"
+BUILD_ID="$(bash "$HERE/tools/build-id.sh" "$HERE")"
+echo "  commit   $BUILD_ID"
+echo "  built    $BUILD/ionozond  $(date -r "$BUILD/ionozond" '+%F %T')"
+echo "$BUILD_ID, built $(date -r "$BUILD/ionozond" '+%F %T')" > "$BUILD/ionozond.build-id"
+case "$BUILD_ID" in
+    *behind*) echo "  *** this tree is behind its upstream: git pull, then build again" ;;
+esac
 
 # ---- settings ------------------------------------------------------------
 # Seed the console's settings the first time, with paths that exist on this
