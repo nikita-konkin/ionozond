@@ -130,5 +130,77 @@ g++ $CXXFLAGS $QT_INC -I"$BUILD" -I"$SRC/src" -o "$BUILD/test_scheduledialog" \
 QT_QPA_PLATFORM=offscreen "$BUILD/test_scheduledialog" || rc=1
 
 echo
+echo "=== test_buildid ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_buildid" \
+    "$SRC/tests/test_buildid.cpp" "$SRC/src/buildid.cpp" $QT_LIB || exit 1
+"$BUILD/test_buildid" || rc=1
+
+echo
+echo "=== test_countdown ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_countdown" \
+    "$SRC/tests/test_countdown.cpp" "$SRC/src/countdown.cpp" $QT_LIB || exit 1
+"$BUILD/test_countdown" || rc=1
+
+echo
+echo "=== test_diskforecast ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_diskforecast" \
+    "$SRC/tests/test_diskforecast.cpp" "$SRC/src/diskforecast.cpp" $QT_LIB || exit 1
+"$BUILD/test_diskforecast" || rc=1
+
+echo
+echo "=== test_sounderreport ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_sounderreport" \
+    "$SRC/tests/test_sounderreport.cpp" "$SRC/src/sounderreport.cpp" $QT_LIB || exit 1
+"$BUILD/test_sounderreport" || rc=1
+
+echo
+echo "=== test_archiveday ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_archiveday" \
+    "$SRC/tests/test_archiveday.cpp" "$SRC/src/archiveday.cpp" $QT_LIB || exit 1
+"$BUILD/test_archiveday" || rc=1
+
+echo
+echo "=== test_nascopy ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_nascopy" \
+    "$SRC/tests/test_nascopy.cpp" "$SRC/src/nascopy.cpp" $QT_LIB || exit 1
+"$BUILD/test_nascopy" || rc=1
+
+echo
+echo "=== test_stationdefaults ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_stationdefaults" \
+    "$SRC/tests/test_stationdefaults.cpp" "$SRC/src/stationdefaults.cpp" $QT_LIB || exit 1
+"$BUILD/test_stationdefaults" || rc=1
+
+echo
+echo "=== test_shmscratch ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_shmscratch" \
+    "$SRC/tests/test_shmscratch.cpp" "$SRC/src/shmscratch.cpp" $QT_LIB || exit 1
+"$BUILD/test_shmscratch" || rc=1
+
+echo
+echo "=== test_cpuload ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_cpuload" \
+    "$SRC/tests/test_cpuload.cpp" "$SRC/src/cpuload.cpp" $QT_LIB || exit 1
+"$BUILD/test_cpuload" || rc=1
+
+echo
+echo "=== test_logtail ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_logtail" \
+    "$SRC/tests/test_logtail.cpp" "$SRC/src/logtail.cpp" $QT_LIB || exit 1
+"$BUILD/test_logtail" || rc=1
+
+echo
+echo "=== test_lastsounding ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_lastsounding" \
+    "$SRC/tests/test_lastsounding.cpp" "$SRC/src/lastsounding.cpp" "$SRC/src/lfpfile.cpp" $QT_LIB || exit 1
+"$BUILD/test_lastsounding" || rc=1
+
+echo
+echo "=== test_receiver ==="
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_receiver" \
+    "$SRC/tests/test_receiver.cpp" "$SRC/src/receiver.cpp" "$SRC/src/stationdefaults.cpp" $QT_LIB || exit 1
+"$BUILD/test_receiver" || rc=1
+
+echo
 [ $rc -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
 exit $rc
