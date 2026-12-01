@@ -91,7 +91,33 @@ def is_remote(dest):
     case that arises on the station.
     """
     head = dest.split("/", 1)[0]
+    if os.name == "nt" and os.path.splitdrive(dest)[0]:
+        return False                   # C: is a drive, not a host
     return ":" in head
+
+
+def listing(path, seconds=10):
+    """os.listdir(path), or None when it fails or does not answer in time.
+
+    Every look at a share from a tool that must not hang goes through this: a
+    stale hard CIFS mount blocks in the kernel rather than failing.
+    """
+    try:
+        with _time_limit(seconds):
+            return os.listdir(path)
+    except Exception:
+        return None
+
+
+def destination(config_path):
+    """Where the NAS is: nas_dest from the console, then $NAS_DEST, or "".
+
+    One function so that the sync and anything else that reads the archive
+    the sync wrote cannot disagree about where it lives.
+    """
+    console = read_console_config(os.path.expanduser(config_path))
+    dest = console.get("nas_dest") or os.environ.get("NAS_DEST", "") or ""
+    return os.path.expanduser(str(dest).strip())
 
 
 def mount_entry_for(path, table="/proc/self/mountinfo"):
@@ -402,8 +428,7 @@ def main():
     # run by hand.
     console = read_console_config(os.path.expanduser(opts.config))
     if not opts.dest:
-        opts.dest = (console.get("nas_dest")
-                     or os.environ.get("NAS_DEST", "") or "")
+        opts.dest = destination(opts.config)
     opts.dest = os.path.expanduser(str(opts.dest).strip())
     if opts.keep_h5_days is None:
         fallback = console.get("nas_keep_h5_days",
