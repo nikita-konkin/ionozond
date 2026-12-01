@@ -57,3 +57,11 @@ def test_the_build_id_reports_commits_behind_upstream(tmp_path):
 
 def test_the_build_id_survives_a_tree_without_git(tmp_path):
     assert build_id(tmp_path) == "commit unknown (not a git checkout)", "the build id cannot handle a plain directory"
+
+
+def test_the_build_id_dont_call_a_tree_ahead_of_upstream_behind(tmp_path):
+    origin = repository(tmp_path / "origin")
+    git(tmp_path, "clone", "-q", str(origin), "clone")
+    (tmp_path / "clone" / "f.txt").write_text("local work")
+    git(tmp_path / "clone", "commit", "-q", "-am", "mine")
+    assert "behind" not in build_id(tmp_path / "clone"), "the build id called a tree with only local commits behind"

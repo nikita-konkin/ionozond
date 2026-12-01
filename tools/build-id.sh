@@ -25,10 +25,9 @@ if [ -z "$upstream" ]; then
 else
     behind=$(git -C "$SRC" rev-list --count "HEAD..$upstream")
     ahead=$(git -C "$SRC" rev-list --count "$upstream..HEAD")
-    if [ "$behind" = 0 ] && [ "$ahead" = 0 ]; then
-        sync="up to date with $upstream"
-    else
-        sync="$behind behind $upstream, $ahead ahead"
-    fi
+    sync=""
+    [ "$behind" != 0 ] && sync="$behind behind $upstream"
+    [ "$ahead" != 0 ] && sync="${sync:+$sync, }$ahead ahead of $upstream"
+    [ -z "$sync" ] && sync="up to date with $upstream"
 fi
 echo "$commit on $branch, $state, $sync"
