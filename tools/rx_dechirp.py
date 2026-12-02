@@ -60,6 +60,8 @@ except ImportError:
 # refuses it instead of failing halfway through a sounding.
 HACKRF_MAX_RATE = 20e6
 AUTO_BAND_MARGIN = 2e6
+LATE_JOIN = 10.0
+START_LEAD = 0.5
 
 
 # ---------------------------------------------------------------- .lfs header
@@ -273,12 +275,12 @@ class Dechirper:
     # matters more here, since this loop is memory-bound.
     TABLE_SIZE = 8192
 
-    def __init__(self, sr, f0, rate, dec):
+    def __init__(self, sr, f0, rate, dec, start=0):
         self.sr = float(sr)
         self.f0 = float(f0)
         self.rate = float(rate)
         self.dec = int(dec)
-        self.n = 0                       # absolute sample index since t0
+        self.n = int(start)              # absolute sample index since t0
         self.carry = np.empty(0, dtype=np.complex64)
 
         # Conjugate replica, one turn. Looking this up beats evaluating a
@@ -535,15 +537,19 @@ def recording_windows(sounders, sr, duration_override, log):
     return windows
 
 
-def determine_next(rep, chirpt, now=None):
-    """Next chirp start, as unix time. Port of chirp.py's determineNext."""
+def determine_next(rep, chirpt, now=None, lead=3):
+    """Next chirp start, as unix time. Port of chirp.py's determineNext.
+
+    A slot is due when it lies at least `lead` seconds ahead; a negative lead
+    admits one that began that many seconds ago.
+    """
     if now is None:
         now = time.time()
     tnow = time.gmtime(now)
     midnight = calendar.timegm((tnow.tm_year, tnow.tm_mon, tnow.tm_mday,
                                 0, 0, 0, 0, 0, 0))
     t0 = midnight + chirpt
-    while t0 - now < 3:
+    while t0 - now < lead:
         t0 += rep
     return t0
 
@@ -998,6 +1004,15 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
 
     radio_now = time.time() + offset
     lead = target - radio_now
+    skip = 0 if lead >= START_LEAD else int(math.ceil((START_LEAD - lead) * sr / dec)) * dec
+    if skip >= result["wanted"]:
+        raise ValueError("the sounding ended %.1f s before the radio could start" % (skip / sr - dur))
+    target += skip / sr
+    lead += skip / sr
+    result["late"] = skip / sr
+    if skip:
+        log("  joining late: the first %.3f s of the sweep (%.1f kHz) are left blank"
+            % (skip / sr, skip / sr * rate / 1e3))
 
     if abs(offset) > 1.0:
         log("  radio clock is %+.3f s from this host; scheduling against %s"
@@ -1006,7 +1021,7 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
 
     cmd = uhd.types.StreamCMD(uhd.types.StreamMode.start_cont)
     timed = False
-    if lead < 0.5:
+    if lead < START_LEAD:
         log("  *** %.2f s until the start in the radio's clock -- too late to"
             % lead)
         log("  *** schedule. Starting now; the sweep will not be aligned.")
@@ -1023,7 +1038,7 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
         radio.streamer.issue_stream_cmd(cmd)
     result["lead"] = lead
 
-    dech = Dechirper(sr, f0, rate, dec)
+    dech = Dechirper(sr, f0, rate, dec, skip)
     whit = make_whitener(cfg, opts)
     free_q = queue.Queue()
     full_q = queue.Queue()
@@ -1031,7 +1046,7 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
         free_q.put(b)
     buf = free_q.get()
     failure = []
-    counters = {"written": 0, "busy": 0.0, "busy_whiten": 0.0}
+    counters = {"written": skip // dec, "busy": 0.0, "busy_whiten": 0.0}
 
     # Whitening gets its own thread rather than sharing the dechirp's.
     #
@@ -1101,8 +1116,8 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
                     free_q.put(block)
 
     wanted = result["wanted"]
-    got_total = 0
-    fed = 0                       # samples handed to the pipeline, gaps included
+    got_total = skip
+    fed = skip                    # samples handed to the pipeline, gaps included
     gap_total = 0
     gap_marks = []                # (seconds into the sweep, seconds lost)
     drift_total = 0               # sub-threshold timestamp jitter, not filled
@@ -1123,6 +1138,7 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
         # this object's buffer. Leaving 512 bytes in the buffer while another
         # thread writes past it is exactly the corruption this prevents.
         fh.write(header)
+        fh.write(np.zeros(skip // dec, dtype=np.complex64).tobytes())
         fh.flush()
 
         thread = None
@@ -1463,20 +1479,32 @@ def report(result, opts, sr, dec, log):
     return 1
 
 
-def pick_next(windows, now=None, after_slots=None):
-    """Return the sounder, scheduled slot, capture start and length."""
+def pick_next(windows, now=None, after_slots=None, lead=-LATE_JOIN):
+    """Return the sounder, scheduled slot, capture start and length.
+
+    A capture start up to -lead seconds past still counts, to be joined late,
+    while a slot named in after_slots is never offered again.
+    """
     if now is None:
         now = time.time()
     best = None
     for s, offset, duration in windows:
-        earliest = now - offset
+        t0 = determine_next(s["rep"], s["chirpt"], now - offset, lead)
         if after_slots and s["name"] in after_slots:
-            earliest = max(earliest, after_slots[s["name"]])
-        t0 = determine_next(s["rep"], s["chirpt"], earliest)
+            t0 = max(t0, determine_next(s["rep"], s["chirpt"], after_slots[s["name"]]))
         t1 = t0 + offset
         if best is None or t1 < best[2]:
             best = s, t0, t1, duration
     return best
+
+
+def countdown(t0, t1, now):
+    """Describe where a sounding's slot and capture start lie from now, for the schedule log."""
+    if now > t1:
+        return "recording started %.0f s ago, joining late" % (now - t1)
+    if now > t0:
+        return "slot began %.0f s ago, recording in %.0f s" % (now - t0, t1 - now)
+    return "%.0f s away" % (t0 - now)
 
 
 def enough_disk(root, need_bytes, floor_bytes, log):
@@ -1870,9 +1898,11 @@ def run_live(opts, cfg, sounders):
     worst = 0
     skips = 0
     failures = 0
+    after_slots = {}
 
     while not stop["now"]:
-        sounder, t0, t1, dur = pick_next(windows)
+        sounder, t0, t1, dur = pick_next(windows, after_slots=after_slots)
+        after_slots[sounder["name"]] = t0
         need = LFS_TOTAL + int((radio.sr / dec) * dur) * 8
 
         stamp = time.gmtime(t0)
@@ -1883,10 +1913,10 @@ def run_live(opts, cfg, sounders):
         outdir = os.path.join(outroot, day)
 
         log("")
-        log("%s at %s UTC (%.0f s away) -> %s/%s"
+        log("%s at %s UTC (%s) -> %s/%s"
             % (sounder["name"],
-               time.strftime("%Y-%m-%d %H:%M:%S", stamp), t0 - time.time(),
-               day, name))
+               time.strftime("%Y-%m-%d %H:%M:%S", stamp),
+               countdown(t0, t1, time.time()), day, name))
         if t1 != t0:
             log("  recording starts %.3f s after the scheduled slot" % (t1 - t0))
         status(sounder["name"], "waiting", int(t1), int(t1 + dur))
@@ -2394,7 +2424,7 @@ def run_hackrf(opts, cfg, sounders):
             t1 = now_utc() + lead + 1.0
             t0 = t1 - offset
         else:
-            sounder, t0, t1, dur = pick_next(current, now=now_utc(), after_slots=after_slots)
+            sounder, t0, t1, dur = pick_next(current, now=now_utc(), after_slots=after_slots, lead=3)
             if "auto_band_reason" in sounder:
                 after_slots[sounder["name"]] = t0
         stamp = time.gmtime(t0)
@@ -2407,10 +2437,10 @@ def run_hackrf(opts, cfg, sounders):
         path = os.path.join(outdir, name)
 
         log("")
-        log("%s at %s UTC (%.0f s away) -> %s/%s"
+        log("%s at %s UTC (%s) -> %s/%s"
             % (sounder["name"],
-               time.strftime("%Y-%m-%d %H:%M:%S", stamp), t0 - now_utc(),
-               day, name))
+               time.strftime("%Y-%m-%d %H:%M:%S", stamp),
+               countdown(t0, t1, now_utc()), day, name))
         if "auto_band_reason" in sounder:
             cf = sounder["cf"]
             log("  band     %.3f-%.3f MHz (centre %.3f MHz), %s"
