@@ -1,6 +1,7 @@
 import os
 import signal
 import subprocess
+import time
 import sys
 from types import SimpleNamespace
 
@@ -296,3 +297,140 @@ def test_a_receiver_skips_an_unusable_band_without_starting_a_capture(backend, m
     refused = [line for line in capsys.readouterr().out.splitlines() if line.startswith("  *** NIC2:")]
     expected = (2, ["  *** NIC2: the sweep ends before reaching the receiver band."], [])
     assert (rc, refused, list(tmp_path.rglob("*.lfs"))) == expected, "the receiver did not report one refusal and skip the capture"
+
+
+def stations():
+    """The ZBook pair: NIC5 on the hour's tens, NIC3 five minutes twenty later."""
+    nic3 = {"name": "NIC3", "rep": 600, "chirpt": 320}
+    nic5 = {"name": "NIC5", "rep": 600, "chirpt": 0}
+    return nic3, nic5
+
+
+def test_a_slot_due_in_under_three_seconds_is_not_skipped():
+    nic3, nic5 = stations()
+    slot = 1796169600 + 600 * np.random.randint(1, 140)
+    picked = rx_dechirp.pick_next([(nic3, 0, 250), (nic5, 0, 250)], now=slot - np.random.uniform(0.1, 2.9))
+    assert picked[:2] == (nic5, slot), "a sounding due in under three seconds was skipped for the next transmitter"
+
+
+def test_a_slot_passed_within_the_tolerance_is_joined_late():
+    nic3, nic5 = stations()
+    slot = 1796169600 + 600 * np.random.randint(1, 140)
+    picked = rx_dechirp.pick_next([(nic3, 0, 250), (nic5, 0, 250)], now=slot + np.random.uniform(0.1, rx_dechirp.LATE_JOIN - 0.1))
+    assert picked[:2] == (nic5, slot), "a sounding that began moments ago was skipped instead of joined late"
+
+
+def test_a_slot_passed_beyond_the_tolerance_is_left_for_the_other_transmitter():
+    nic3, nic5 = stations()
+    slot = 1796169600 + 600 * np.random.randint(1, 140)
+    picked = rx_dechirp.pick_next([(nic3, 0, 250), (nic5, 0, 250)], now=slot + rx_dechirp.LATE_JOIN + np.random.uniform(0.1, 300))
+    assert picked[:2] == (nic3, slot + 320), "a sounding long past was still joined"
+
+
+def test_a_slot_already_attempted_is_not_joined_again():
+    nic3, nic5 = stations()
+    slot = 1796169600 + 600 * np.random.randint(1, 140)
+    picked = rx_dechirp.pick_next([(nic3, 0, 250), (nic5, 0, 250)], now=slot + np.random.uniform(0.1, 9.9), after_slots={"NIC5": slot})
+    assert picked[:2] == (nic3, slot + 320), "a slot already captured was joined a second time"
+
+
+def test_a_band_limited_slot_passed_within_the_tolerance_keeps_its_scheduled_slot():
+    nic3, nic5 = stations()
+    slot = 1796169600 + 600 * np.random.randint(1, 140)
+    offset = np.random.uniform(20, 90)
+    picked = rx_dechirp.pick_next([(nic3, 0, 250), (nic5, offset, 150)], now=slot + offset + np.random.uniform(0.1, 9.9))
+    assert picked[:3] == (nic5, slot, slot + offset), "a band-limited sounding joined late lost its slot or its band entry"
+
+
+def test_a_sounding_ahead_reads_as_seconds_away():
+    slot = 1796169600 + np.random.uniform(0, 86400)
+    wait = np.random.uniform(1, 500)
+    assert rx_dechirp.countdown(slot, slot, slot - wait) == "%.0f s away" % wait, "a sounding ahead did not read as seconds away"
+
+
+def test_a_sounding_joined_late_says_so():
+    slot = 1796169600 + np.random.uniform(0, 86400)
+    assert rx_dechirp.countdown(slot, slot, slot + 4.2) == "recording started 4 s ago, joining late", "a late sounding did not read as joined late"
+
+
+def test_a_band_limited_sounding_in_progress_says_when_recording_begins():
+    slot = 1796169600 + np.random.uniform(0, 86400)
+    assert rx_dechirp.countdown(slot, slot + 60, slot + 20.3) == "slot began 20 s ago, recording in 40 s", "a sweep already in progress did not say when recording begins"
+
+
+class Spec(object):
+    """A stand-in for uhd.types.TimeSpec."""
+
+    def __init__(self, secs):
+        self.secs = secs
+
+    def get_real_secs(self):
+        return self.secs
+
+
+class Command(object):
+    """A stand-in for uhd.types.StreamCMD."""
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.stream_now = True
+        self.time_spec = None
+
+
+class Echo(object):
+    """A receive streamer that plays one sweep echo from wherever it is told to start."""
+
+    def __init__(self, sr, rate, slot, delay):
+        self.sr, self.rate, self.slot, self.delay = sr, rate, slot, delay
+        self.start = None
+        self.sent = 0
+        self.running = False
+
+    def issue_stream_cmd(self, cmd):
+        self.running = cmd.mode == "start"
+        if self.running:
+            self.start = time.time() if cmd.stream_now else cmd.time_spec.get_real_secs()
+
+    def signal(self, first, count):
+        t = (first + np.arange(count)) / self.sr - self.delay
+        return np.exp(2j * np.pi * (-self.sr / 2 * t + self.rate * t * t / 2)).astype(np.complex64)
+
+    def recv(self, buf, md, timeout):
+        if not self.running:
+            return 0
+        count = buf.shape[1]
+        buf[0, :] = self.signal(int(round((self.start - self.slot) * self.sr)) + self.sent, count)
+        md.error_code = "none"
+        md.has_time_spec = True
+        md.time_spec = Spec(self.start + self.sent / self.sr)
+        self.sent += count
+        return count
+
+
+def late(tmp_path, sr=2e5, dec=50, rate=1e4, dur=3.0):
+    """Capture one sounding whose start passed a moment ago, and the same sounding dechirped from its slot."""
+    slot = time.time() - np.random.uniform(0.2, 1.5)
+    stream = Echo(sr, rate, slot, np.random.uniform(1e-3, 8e-3))
+    uhd = SimpleNamespace(types=SimpleNamespace(StreamCMD=Command, TimeSpec=Spec, StreamMode=SimpleNamespace(start_cont="start", stop_cont="stop")))
+    radio = SimpleNamespace(uhd=uhd, sr=sr, dec=dec, spb=4000, tune=lambda cf: None, offset=lambda: 0.0, authority="host", streamer=stream, pool=[np.zeros((1, 4000), dtype=np.complex64) for _ in range(4)], metadata=SimpleNamespace())
+    station = {"name": "NIC5", "lat": 56.6, "lon": 47.9, "chirpt": 0, "cf": 17.5e6, "dur": dur, "rate": rate, "rep": 600}
+    path = str(tmp_path / "NIC5_20261202_072000.lfs")
+    result = rx_dechirp.capture_one(radio, SimpleNamespace(no_gap_fill=False, threads=0), {}, station, slot, slot, dur, path, quiet, {"now": False})
+    whole = rx_dechirp.Dechirper(sr, -sr / 2.0, rate, dec).feed(stream.signal(0, int(sr * dur)))
+    return result, np.fromfile(path, dtype=np.complex64, offset=rx_dechirp.LFS_TOTAL), whole
+
+
+def test_a_late_capture_lines_up_with_one_that_started_on_time(tmp_path):
+    result, data, whole = late(tmp_path)
+    first = int(np.flatnonzero(data)[0])
+    assert np.abs(data[first:] - whole[first:]).max() < 1e-3, "the late capture was dechirped against the wrong instant of the sweep"
+
+
+def test_a_late_capture_leaves_the_missed_start_blank(tmp_path):
+    result, data, whole = late(tmp_path)
+    assert result["late"] > 0 and not np.any(data[:int(round(result["late"] * 2e5 / 50))]), "the missed start of a late capture was not left blank"
+
+
+def test_a_late_capture_keeps_the_length_of_an_on_time_one(tmp_path):
+    result, data, whole = late(tmp_path)
+    assert data.size == whole.size, "the late capture did not keep the length of an on-time one"
