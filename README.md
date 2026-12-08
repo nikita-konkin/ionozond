@@ -166,7 +166,7 @@ The panel's «Сайт» line shows how long ago the site last heard from this
 station (`GET <server_url>/stations`, every 30 s), red past ten minutes or when
 the site cannot be reached. «Удалённое управление» is on only when the sounder
 is installed as the service, `chirp-agent` or `chirp-live` is running, the
-agent's `target` is `ionozond-sounder.service`, and that last report is under
+agent's `target` is the unit selected in this window, and that last report is under
 ten minutes old; otherwise it names the first reason it is off. Station name,
 server and target come from the agent's config, found through `AGENT_CONFIG=`
 in the agent unit's environment; its token is never read into the console.
@@ -202,6 +202,15 @@ to pin the Lime receiver's serial. The Lime path uses driver timestamps.
 The HackRF path estimates the first sample time from the growing capture
 file. Both can use the N210 instance's shared GPSDO offset. See
 [the dual receiver setup](tools/host-setup/README.md#dual-receiver-stations).
+
+Open the second receiver with `ionozond --instance hackrf` or
+`IONOZOND_INSTANCE=lime ionozond`. The command line takes precedence. Each
+instance window controls and follows its own systemd unit and uses the archive
+from `/etc/default/ionozond-<name>` on first launch. It copies the main console's
+settings into `~/.config/dsChirp/instances/<name>/` for its own display and
+archive preferences. The service reads its receiver and sounding config from
+the systemd environment files. Run `tools/host-setup/19-install-desktop.sh`
+as the operator to add a launcher for each configured instance.
 
 Set **Начало свипа, МГц** in the sounder's schedule to the transmitter's
 sweep start in MHz. The console writes it as `f0` in Hz in `chirp_config.py`.

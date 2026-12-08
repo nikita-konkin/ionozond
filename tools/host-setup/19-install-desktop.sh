@@ -43,6 +43,21 @@ sed "s#@EXEC@#$BINARY#" "$HERE/tools/ionozond.desktop.in" > "$ENTRY"
 chmod 0644 "$ENTRY"
 say "  entry $ENTRY"
 
+entries=("$ENTRY")
+for defaults in /etc/default/ionozond-*; do
+    [ -f "$defaults" ] || continue
+    instance=${defaults##*/ionozond-}
+    [[ "$instance" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || continue
+    entry="$APPS/ionozond-$instance.desktop"
+    sed -e "s#@EXEC@#$BINARY --instance $instance#" \
+        -e "s#^Name=.*#Name=ionozond ($instance)#" \
+        -e "s#^Name\[ru\]=.*#Name[ru]=Ионозонд ($instance)#" \
+        "$HERE/tools/ionozond.desktop.in" > "$entry" || exit 1
+    chmod 0644 "$entry" || exit 1
+    entries+=("$entry")
+    say "  entry $entry"
+done
+
 # Refresh the menu. Absent on a minimal install, and not worth failing over.
 command -v update-desktop-database >/dev/null 2>&1 && \
     update-desktop-database "$APPS" >/dev/null 2>&1
@@ -57,11 +72,14 @@ if [ "${1:-}" = "--desktop" ]; then
     # every non-GNOME desktop ignore the metadata and just want +x.
     DESK=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
     mkdir -p "$DESK"
-    cp "$ENTRY" "$DESK/ionozond.desktop"
-    chmod +x "$DESK/ionozond.desktop"
-    command -v gio >/dev/null 2>&1 && \
-        gio set "$DESK/ionozond.desktop" metadata::trusted true 2>/dev/null
-    say "  desktop $DESK/ionozond.desktop"
+    for entry in "${entries[@]}"; do
+        desktop="$DESK/${entry##*/}"
+        cp "$entry" "$desktop"
+        chmod +x "$desktop"
+        command -v gio >/dev/null 2>&1 && \
+            gio set "$desktop" metadata::trusted true 2>/dev/null
+        say "  desktop $desktop"
+    done
 fi
 
 echo

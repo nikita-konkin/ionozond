@@ -65,6 +65,7 @@ SOURCES += \
     src/unitlist.cpp \
     src/unitstatus.cpp \
     src/sounderenvfile.cpp \
+    src/sounderinstance.cpp \
     src/stationunits.cpp \
     src/agentconfig.cpp \
     src/sitereport.cpp \
@@ -112,6 +113,7 @@ HEADERS += \
     src/unitlist.h \
     src/unitstatus.h \
     src/sounderenvfile.h \
+    src/sounderinstance.h \
     src/stationunits.h \
     src/agentconfig.h \
     src/sitereport.h \

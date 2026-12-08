@@ -6,14 +6,14 @@
 #   DRY_RUN=1 bash 20-console-control.sh [user]
 #
 # The console's START and STOP run `systemctl start|stop
-# ionozond-sounder.service` and its log pane follows the unit's journal. For
-# that its user needs three things, which this sets up:
+# ionozond-sounder.service` or the selected instance, and its log pane follows
+# the same unit's journal. The operator needs three things:
 #
 #   1. the unit itself, installed and enabled, reading the receiver and radio
 #      address the console writes to ~/.config/dsChirp/sounder.env -- done by
 #      18-install-service.sh, which this runs;
-#   2. a polkit rule letting that user start, stop and restart this one unit,
-#      and nothing else, without a password, from its active local session;
+#   2. a polkit rule letting that user start, stop and restart sounder units
+#      without a password from its active local session;
 #   3. membership of systemd-journal, so journalctl shows the unit's lines.
 #
 # The user is the first argument, else whoever ran sudo. Group membership
@@ -74,12 +74,11 @@ else
         install -d -m 0755 "$(dirname "$RULE")"
         cat > "$RULE" <<EOF
 // Written by ionozond tools/host-setup/20-console-control.sh.
-// Lets the console's user start, stop and restart the sounder unit, and no
-// other unit, without a password -- from the station's own active desktop
-// session only, where the console runs, not from a remote login.
+// Grants sounder control from the station's own active desktop session.
 polkit.addRule(function(action, subject) {
+    var unit = action.lookup("unit");
     if (action.id == "org.freedesktop.systemd1.manage-units" &&
-        action.lookup("unit") == "$UNIT" &&
+        (unit == "$UNIT" || /^ionozond-sounder@[^@/]+[.]service$/.test(unit)) &&
         subject.user == "$OPER" &&
         subject.local && subject.active) {
         var verb = action.lookup("verb");
@@ -91,8 +90,8 @@ polkit.addRule(function(action, subject) {
 EOF
         chmod 0644 "$RULE"
     fi
-    say "  $OPER may start, stop and restart $UNIT"
-    DONE+=("polkit rule $RULE: $OPER may start, stop and restart $UNIT only")
+    say "  $OPER may start, stop and restart $UNIT and ionozond-sounder@*.service"
+    DONE+=("polkit rule $RULE: $OPER may start, stop and restart the sounder units")
 fi
 echo
 

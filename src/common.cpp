@@ -76,25 +76,6 @@ QBaseSoundParams QBaseSoundParams::forStation(const QTxParams &tx) const
 }
 
 /* ------------------------------------------------------------------ *
- * Settings locations
- * ------------------------------------------------------------------ */
-
-QString homePath()
-{
-    return QDir::homePath();
-}
-
-QString configIniPath()
-{
-    return homePath() + QLatin1String("/.config/dsChirp/config.ini");
-}
-
-QString scheduleIniPath()
-{
-    return homePath() + QLatin1String("/.config/dsChirp/schedule.ini");
-}
-
-/* ------------------------------------------------------------------ *
  * Geometry, ported from ionogr_clean/distance.py
  * ------------------------------------------------------------------ */
 

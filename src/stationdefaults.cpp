@@ -7,11 +7,11 @@ StationDefaults::StationDefaults(const QString &path)
 {
 }
 
-QString StationDefaults::value(const QString &key) const
+QString StationDefaults::value(const QString &key, const QString &fallback) const
 {
     QFile file(m_path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-        return QString();
+        return fallback;
     while (!file.atEnd()) {
         const QString line = QString::fromUtf8(file.readLine());
         const int sign = line.indexOf(QLatin1Char('='));
@@ -22,5 +22,5 @@ QString StationDefaults::value(const QString &key) const
                             && (value.at(0) == QLatin1Char('"') || value.at(0) == QLatin1Char('\''));
         return quoted ? value.mid(1, value.size() - 2) : value;
     }
-    return QString();
+    return fallback;
 }
