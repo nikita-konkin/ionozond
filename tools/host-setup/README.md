@@ -169,8 +169,8 @@ On a station the sounder runs as `ionozond-sounder.service`, so closing the
 console does not stop sounding and a reboot restarts it. The script runs
 `18-install-service.sh` to install and enable the unit, then installs a polkit
 rule (`/etc/polkit-1/rules.d/50-ionozond-sounder.rules`) that lets the
-console's user start, stop and restart that one unit without a password, from
-the station's own active desktop session only (not over SSH), and
+console's user start, stop and restart the main unit and named sounder
+instances without a password from an active local desktop session, and
 adds the user to `systemd-journal` so the console can follow the unit's
 journal. The group takes effect at the next login. It also reads, and only
 reads, the `target` in each site agent's config and says whether it is
@@ -226,12 +226,22 @@ the USB and write latency of the existing estimate. LimeSDR requires
 timestamps on received sample buffers. Reserve `--time-from-usrp` for the
 single-receiver setup where the HackRF can open the N210 itself.
 
-On a dual receiver station, stop and disable `ionozond-sounder.service`
-before starting `ionozond-sounder@usrp`. Use `systemctl` to manage the
-instances. Configure each site agent with its own station ID and its
-corresponding instance as the target. The console's service controls and
-the default prune and NAS timers refer to the original unit or shared
-archive settings.
+When moving the N210 to `ionozond-sounder@usrp`, stop and disable
+`ionozond-sounder.service` first. Configure each site agent with its own
+station ID and its corresponding unit as the target. The default prune and
+NAS timers use the shared archive settings.
+
+After rebuilding the console with `bash tools/build-native.sh`, rerun
+`20-console-control.sh` with sudo to update polkit and `19-install-desktop.sh`
+as the operator to install menu entries for any new instance defaults files.
+Open **ionozond (hackrf)** or **ionozond (lime)** alongside the main console,
+or pass `--instance hackrf` or `--instance lime` to the binary. The title,
+START and STOP, and journal follow the selected unit. The named window seeds
+its own INIs from the main console on first launch and takes its initial
+archive from `IONOZOND_ARCHIVE`. Its schedule and parameter edits affect
+the console display. The service uses its own `SOUNDER_RECEIVER` and
+`IONOZOND_CONFIG` from the environment files, including a shared schedule
+when configured.
 
 ## UHD on Ubuntu 24.04
 

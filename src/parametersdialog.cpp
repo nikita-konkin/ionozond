@@ -10,10 +10,11 @@
 #include <QFileInfo>
 #include <QMessageBox>
 
-ParametersDialog::ParametersDialog(QSettings *settings, QWidget *parent)
+ParametersDialog::ParametersDialog(QSettings *settings, QWidget *parent, bool serviceManaged)
     : QDialog(parent),
       ui(new Ui::ParametersDialog),
-      m_settings(settings)
+      m_settings(settings),
+      m_serviceManaged(serviceManaged)
 {
     ui->setupUi(this);
 
@@ -43,6 +44,16 @@ ParametersDialog::ParametersDialog(QSettings *settings, QWidget *parent)
             ui->edtImpulseLength, SLOT(setEnabled(bool)));
 
     ReadSettings();
+    if (m_serviceManaged) {
+        ui->edtSoundApp->setEnabled(false);
+        ui->btnSoundApp->setEnabled(false);
+        ui->edtPyConfig->setReadOnly(true);
+        ui->btnPyConfig->setEnabled(false);
+        ui->lblReceiver->hide();
+        ui->cmbReceiver->hide();
+        ui->lblRadioAddr->hide();
+        ui->edtRadioAddr->hide();
+    }
 }
 
 ParametersDialog::~ParametersDialog()
@@ -398,7 +409,7 @@ void ParametersDialog::on_btbOkCancel_accepted()
      * driving the original showed it is what blocks a session from starting.
      */
     const QString radioAddress = ui->edtRadioAddr->text().trimmed();
-    if (!RadioAddress().isValid(radioAddress)) {
+    if (!m_serviceManaged && !RadioAddress().isValid(radioAddress)) {
         QMessageBox::critical(this, tr("Parameters"), tr("Invalid USRP address"));
         return;
     }
@@ -411,13 +422,15 @@ void ParametersDialog::on_btbOkCancel_accepted()
         { soundApp, false }, { config, false }, { igDir, true }
     };
 
-    for (int i = 0; i < 3; ++i) {
-        const QFileInfo info(checks[i].path);
-        const bool ok = checks[i].isDir ? info.isDir() : info.isFile();
+    for (const auto &check : checks) {
+        if (m_serviceManaged && !check.isDir)
+            continue;
+        const QFileInfo info(check.path);
+        const bool ok = check.isDir ? info.isDir() : info.isFile();
         if (!ok) {
             QMessageBox::critical(
                 this, QString::fromUtf8("Параметры"),
-                QString::fromUtf8("<b>%1</b> не существует").arg(checks[i].path));
+                QString::fromUtf8("<b>%1</b> не существует").arg(check.path));
             return;
         }
     }

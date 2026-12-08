@@ -5,6 +5,7 @@
 #include "cpuload.h"
 #include "logtail.h"
 #include "qigframe.h"
+#include "sounderinstance.h"
 #include "sounderreport.h"
 #include "stationunits.h"
 
@@ -33,7 +34,7 @@ class frmMain : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit frmMain(QWidget *parent = 0);
+    explicit frmMain(const SounderInstance &instance, QWidget *parent = 0);
     ~frmMain();
 
 protected:
@@ -93,7 +94,7 @@ private slots:
 private:
     void seanseStart();
     void seanseStop();
-    /* What START and STOP do once ionozond-sounder.service is installed:
+    /* What START and STOP do once the selected sounder unit is installed:
      * ask systemd, through polkit, without waiting on the GUI thread. */
     void serviceStart();
     void serviceStop();
@@ -174,6 +175,7 @@ private:
     void console(const QString &text, const QColor &colour);
 
     Ui::frmMain *ui;
+    const SounderInstance m_instance;
 
     QSettings *m_settings;        // config.ini
     QSettings *m_scheduleSettings; // schedule.ini

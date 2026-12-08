@@ -12,7 +12,7 @@ class StationDefaults final
 {
 public:
     explicit StationDefaults(const QString &path);
-    QString value(const QString &key) const;
+    QString value(const QString &key, const QString &fallback = QString()) const;
 
 private:
     QString m_path;

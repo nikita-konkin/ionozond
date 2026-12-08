@@ -27,7 +27,7 @@ static const QList<int> &overlapChoices()
     return list;
 }
 
-ScheduleDialog::ScheduleDialog(QSettings *scheduleSettings, QWidget *parent)
+ScheduleDialog::ScheduleDialog(QSettings *scheduleSettings, QSettings &config, QWidget *parent)
     : QDialog(parent),
       ui(new Ui::ScheduleDialog),
       m_settings(scheduleSettings),
@@ -43,7 +43,6 @@ ScheduleDialog::ScheduleDialog(QSettings *scheduleSettings, QWidget *parent)
      * send the operator to the other dialog to find out. Defaults are the
      * parameters dialog's and lfp_products.py's. */
     {
-        QSettings config(configIniPath(), QSettings::IniFormat);
         QBaseSoundParams base;
         base.fftCountIndex = config.value(QLatin1String("fft_count_index"), 5).toInt();
         if (base.fftCount() > 0)

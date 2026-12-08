@@ -1,7 +1,7 @@
 #include "remotecontrol.h"
 
-RemoteControl::RemoteControl(bool service, bool agent, const QString &target, qint64 age)
-    : m_service(service), m_agent(agent), m_target(target), m_age(age)
+RemoteControl::RemoteControl(bool service, bool agent, const QString &target, qint64 age, const QString &unit)
+    : m_service(service), m_agent(agent), m_target(target), m_age(age), m_unit(unit)
 {
 }
 
@@ -24,7 +24,7 @@ QString RemoteControl::reason() const
         return QString::fromUtf8("агент сайта не запущен");
     if (m_target.isEmpty())
         return QString::fromUtf8("у агента нет цели");
-    if (m_target != QLatin1String("ionozond-sounder.service") && m_target != QLatin1String("ionozond-sounder"))
+    if (m_target != m_unit && m_target + QLatin1String(".service") != m_unit)
         return QString::fromUtf8("агент управляет ") + m_target;
     if (m_age < 0 || m_age >= 600)
         return QString::fromUtf8("сайт не получает отчёты");

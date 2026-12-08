@@ -28,7 +28,7 @@ class ScheduleDialog : public QDialog
     Q_OBJECT
 
 public:
-    explicit ScheduleDialog(QSettings *scheduleSettings, QWidget *parent = 0);
+    ScheduleDialog(QSettings *scheduleSettings, QSettings &config, QWidget *parent = 0);
     ~ScheduleDialog();
 
     void ReadSchedule();

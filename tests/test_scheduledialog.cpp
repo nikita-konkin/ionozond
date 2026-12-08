@@ -10,10 +10,11 @@ static bool theScheduleDialogKeepsTheSweepStartAfterSaving()
 {
     QTemporaryDir dir;
     const QString path = dir.filePath(QLatin1String("schedule.ini"));
+    QSettings config(dir.filePath(QLatin1String("config.ini")), QSettings::IniFormat);
     {
         QSettings schedule(path, QSettings::IniFormat);
         schedule.setValue(QLatin1String("NIC2/f0"), QLatin1String("7.5"));
-        ScheduleDialog dialog(&schedule);
+        ScheduleDialog dialog(&schedule, config);
         QTableWidget *table = dialog.findChild<QTableWidget *>(QLatin1String("tblSchedule"));
         for (int row = 0; table && row < table->rowCount(); ++row) {
             if (table->verticalHeaderItem(row)->text() == QString::fromUtf8("Начало свипа, МГц")) {
@@ -48,10 +49,11 @@ static bool theScheduleDialogKeepsAutomaticCentreAfterSaving()
 {
     QTemporaryDir dir;
     const QString path = dir.filePath(QLatin1String("schedule.ini"));
+    QSettings config(dir.filePath(QLatin1String("config.ini")), QSettings::IniFormat);
     {
         QSettings schedule(path, QSettings::IniFormat);
         schedule.setValue(QLatin1String("NIC2/cf"), QLatin1String("17500"));
-        ScheduleDialog dialog(&schedule);
+        ScheduleDialog dialog(&schedule, config);
         QTableWidgetItem *field = centreFrequencyCell(dialog);
         if (field)
             field->setText(QLatin1String("auto"));
@@ -59,7 +61,7 @@ static bool theScheduleDialogKeepsAutomaticCentreAfterSaving()
     }
 
     QSettings reopened(path, QSettings::IniFormat);
-    ScheduleDialog dialog(&reopened);
+    ScheduleDialog dialog(&reopened, config);
     QTableWidgetItem *field = centreFrequencyCell(dialog);
     const bool ok = field && field->text() == QLatin1String("auto");
     if (!ok)

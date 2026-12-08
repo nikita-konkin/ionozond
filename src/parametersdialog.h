@@ -25,7 +25,7 @@ class ParametersDialog : public QDialog
     Q_OBJECT
 
 public:
-    explicit ParametersDialog(QSettings *settings, QWidget *parent = 0);
+    explicit ParametersDialog(QSettings *settings, QWidget *parent = 0, bool serviceManaged = false);
     ~ParametersDialog();
 
     void ReadSettings();
@@ -53,6 +53,7 @@ private:
 
     Ui::ParametersDialog *ui;
     QSettings *m_settings;
+    const bool m_serviceManaged;
 };
 
 #endif /* PARAMETERSDIALOG_H */

@@ -195,12 +195,6 @@ const char *const TIME_AXIS_TITLE_TEXT  = "t, ms";
 const char *const HEIGHT_AXIS_TITLE_TEXT = "h, km";
 const char *const DELAY_AXIS_TITLE_TEXT = "t, ms";
 
-/* Settings locations: the original builds these from $HOME rather than
- * relying on QSettings' own path resolution. */
-QString homePath();
-QString configIniPath();     // $HOME/.config/dsChirp/config.ini
-QString scheduleIniPath();   // $HOME/.config/dsChirp/schedule.ini
-
 /* Great-circle distance between two stations, in km -- the same as the
  * sounder's sidecars use. */
 double earthDistanceKm(double lat1, double lon1, double lat2, double lon2);

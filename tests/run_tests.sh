@@ -219,6 +219,14 @@ g++ $CXXFLAGS $QT_INC -o "$BUILD/test_sounderenvfile"     "$SRC/tests/test_sound
 "$BUILD/test_sounderenvfile" || rc=1
 
 echo
+echo "=== test_sounderinstance ==="
+/usr/lib/qt5/bin/rcc "$SRC/ionozond.qrc" -o "$BUILD/qrc_ionozond.cpp" || exit 1
+g++ $CXXFLAGS $QT_INC -o "$BUILD/test_sounderinstance" \
+    "$SRC/tests/test_sounderinstance.cpp" "$SRC/src/sounderinstance.cpp" \
+    "$SRC/src/stationdefaults.cpp" "$BUILD/qrc_ionozond.cpp" $QT_LIB || exit 1
+"$BUILD/test_sounderinstance" || rc=1
+
+echo
 echo "=== test_stationunits ==="
 g++ $CXXFLAGS $QT_INC -o "$BUILD/test_stationunits"     "$SRC/tests/test_stationunits.cpp" "$SRC/src/stationunits.cpp" $QT_LIB || exit 1
 "$BUILD/test_stationunits" || rc=1
