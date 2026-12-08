@@ -1066,7 +1066,7 @@ class SoapyRadio:
     @contextmanager
     def receiving(self):
         """Activate a receive stream and release it after every attempt."""
-        self.clock_aligned = False
+        self.timestamp_anchor = None
         self.stream = self.device.setupStream(self.rx, self.api.SOAPY_SDR_CF32, [0])
         try:
             result = self.device.activateStream(self.stream)
@@ -1079,7 +1079,25 @@ class SoapyRadio:
         finally:
             self.device.closeStream(self.stream)
 
-    def recv(self, buf, timeout):
+    def measure_timestamp_anchor(self, log):
+        """Map the running device clock to corrected host time."""
+        best = None
+        for _ in range(5):
+            before = self.clock.now_ns()
+            counter = self.device.getHardwareTime()
+            elapsed = self.clock.now_ns() - before
+            if elapsed >= 0 and counter >= 0 and (best is None or elapsed < best[0]):
+                best = elapsed, before + elapsed // 2, counter
+        if best is None:
+            raise SoapyTimingError("%s could not anchor its receive timestamps" % self.label)
+        elapsed, midpoint, counter = best
+        if abs(midpoint - counter) <= 100 * 86400 * NS_PER_SECOND:
+            return 0
+        log("  time     %s anchored its receive counter with %.3f us host-query uncertainty (half of a %.3f us round trip)"
+            % (self.label, elapsed / 2000, elapsed / 1000))
+        return midpoint - counter
+
+    def recv(self, buf, timeout, log):
         """Return samples and expose their first timestamp in integer nanoseconds."""
         result = self.device.readStream(self.stream, [buf[0]], self.spb,
                                         timeoutUs=int(timeout * 1e6))
@@ -1092,15 +1110,11 @@ class SoapyRadio:
             else:
                 self.error_code = "%s receive failed (%s)" % (self.label, self.api.errToStr(result.ret))
             return 0
-        if not result.flags & self.api.SOAPY_SDR_HAS_TIME:
+        if not result.flags & self.api.SOAPY_SDR_HAS_TIME or result.timeNs < 0:
             raise self.missing_timestamps()
-        if not self.clock_aligned:
-            self.device.setHardwareTime(self.clock.now_ns())
-            self.clock_aligned = True
-            return 0
-        if result.timeNs <= 0:
-            raise self.missing_timestamps()
-        self.time_ns = result.timeNs
+        if self.timestamp_anchor is None:
+            self.timestamp_anchor = self.measure_timestamp_anchor(log)
+        self.time_ns = self.timestamp_anchor + result.timeNs
         return result.ret
 
 
@@ -1325,7 +1339,7 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
             timeout = 10.0 if began is None else 2.0
             if soapy:
                 try:
-                    got = radio.recv(buf, timeout)
+                    got = radio.recv(buf, timeout, log)
                 except SoapyTimingError as exc:
                     timing_error = exc
                     break
