@@ -64,9 +64,6 @@ case "${SOUNDER_RECEIVER:-}" in
     n210-gpsdo) SOUNDER_ARGS="" ;;
     hackrf-usrp-time)
         SOUNDER_ARGS="--hackrf --hackrf-gain 24 --time-from-usrp addr=${RADIO_ADDR:-192.168.10.2}" ;;
-    soapy-hackrf)
-        SOUNDER_ARGS=""
-        SOAPY_ARGS=(--soapy "${SOAPY_DEVICE:-driver=hackrf-htime}") ;;
     soapy-lime)
         SOUNDER_ARGS=""
         SOAPY_ARGS=(--soapy "${SOAPY_DEVICE:-driver=lime}") ;;

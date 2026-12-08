@@ -44,19 +44,10 @@ class TimestampedDevice:
     def setupStream(self, direction, stream_format, channels):
         return object()
 
-    def getStreamMTU(self, stream):
-        return 200
-
     def setHardwareTime(self, time_ns):
         self.clock = time_ns
 
-    def getSettingInfo(self):
-        return []
-
-    def getHardwareTime(self):
-        return self.clock
-
-    def activateStream(self, stream, flags=0, timeNs=0):
+    def activateStream(self, stream):
         return 0
 
     def signal(self, first, count):
@@ -120,7 +111,7 @@ def test_soapy_aligns_a_chirp_to_its_sample_timestamps(tmp_path, device, shift):
 
 def test_soapy_refuses_a_device_without_a_hardware_clock(device):
     device.hardware_time = False
-    with pytest.raises(RuntimeError, match="driver=hackrf.*driver=hackrf-htime"):
+    with pytest.raises(RuntimeError, match="driver=hackrf has no receive timestamps"):
         rx_dechirp.SoapyRadio(options(soapy="driver=hackrf"), {"sample_rate": 2000, "dec": 10}, 12e6)
 
 
@@ -128,76 +119,6 @@ def test_soapy_rejects_samples_without_the_timestamp_flag(tmp_path, device):
     device.timestamped = False
     with pytest.raises(RuntimeError, match="driver=lime has no receive timestamps"):
         capture(tmp_path, device)
-
-
-class TriggeredDevice(TimestampedDevice):
-    """Run the HTime clock independently of reads and release samples on its trigger."""
-
-    def __init__(self):
-        super().__init__()
-        self.rate = 10_000_000
-        self.timestamped = False
-        self.timestamp_shift = 0
-        self.now = 1000_000_000_000
-        self.release_early = False
-        self.settings = {key: "" for key in (
-            "clkout_enable", "hw_sync_mode", "htime.clk_freq",
-            "htime.mcu_clk_sync", "htime.divisor_next_pps",
-            "htime.seconds_next_pps", "htime.trig_delay_next_pps",
-            "htime.seconds_now", "htime.ticks_now")}
-
-    def getSettingInfo(self):
-        return [SimpleNamespace(key=key) for key in self.settings]
-
-    def getHardwareTime(self):
-        return self.now
-
-    def readSetting(self, key):
-        seconds, ns = divmod(self.now, 10**9)
-        return str(seconds if key == "htime.seconds_now" else ns // 5)
-
-    def writeSetting(self, key, value):
-        self.settings[key] = value
-
-    def activateStream(self, stream, flags=0, timeNs=0):
-        self.target = (int(self.settings["htime.seconds_next_pps"]) * 10**9
-                       + int(self.settings["htime.trig_delay_next_pps"]) * 5)
-        return 0
-
-    def readStream(self, stream, buffers, count, timeoutUs):
-        if not self.release_early:
-            self.now = max(self.now, self.target + 50_000_000)
-        return super().readStream(stream, buffers, count, timeoutUs)
-
-
-@pytest.fixture
-def triggered_radio(device, monkeypatch):
-    """Provide a trigger-capable device whose host clock advances without waiting."""
-    fake = TriggeredDevice()
-    monkeypatch.setattr(sys.modules["SoapySDR"], "Device", lambda args: fake)
-    monkeypatch.setattr(rx_dechirp.time, "time_ns", lambda: fake.now)
-    monkeypatch.setattr(rx_dechirp.time, "sleep",
-                        lambda seconds: setattr(fake, "now", fake.now + round(seconds * 1e9)))
-    radio = rx_dechirp.SoapyRadio(options(soapy="driver=hackrf-htime"),
-                                 {"sample_rate": 10e6, "dec": 10}, 12e6)
-    return radio, fake
-
-
-def test_htime_dates_untimestamped_samples_from_the_armed_trigger(triggered_radio):
-    radio, _ = triggered_radio
-    with radio.receiving(1004_000_000_000, lambda _: None, {"now": False}):
-        radio.recv(radio.pool[0], 2)
-        radio.recv(radio.pool[0], 2)
-        timestamp = radio.time_ns
-    assert timestamp == 1003_500_020_000
-
-
-def test_htime_refuses_samples_that_arrive_before_the_armed_trigger(triggered_radio):
-    radio, fake = triggered_radio
-    fake.release_early = True
-    with radio.receiving(1004_000_000_000, lambda _: None, {"now": False}):
-        with pytest.raises(RuntimeError, match="driver=hackrf-htime did not confirm"):
-            radio.recv(radio.pool[0], 2)
 
 
 def test_the_offset_file_contains_the_offset_and_measurement_time(tmp_path):
@@ -212,8 +133,8 @@ def test_soapy_aligns_its_clock_with_a_fresh_gpsdo_offset(tmp_path, device, monk
     monkeypatch.setattr(rx_dechirp.time, "time_ns", lambda: 1002_000_000_000)
     radio = rx_dechirp.SoapyRadio(options(gpsdo_offset_file=path),
                                  {"sample_rate": 2000, "dec": 10}, 12e6)
-    radio.refresh_offset(lambda _: None)
-    with radio.receiving(1004_000_000_000, lambda _: None, {"now": False}):
+    radio.clock.refresh(lambda _: None)
+    with radio.receiving():
         radio.recv(radio.pool[0], 2)
     assert device.clock == 1002_001_000_000
 
@@ -227,8 +148,8 @@ def test_soapy_warns_once_when_it_falls_back_to_ntp(tmp_path, device, monkeypatc
     radio = rx_dechirp.SoapyRadio(options(gpsdo_offset_file=path),
                                  {"sample_rate": 2000, "dec": 10}, 12e6)
     logs = []
-    radio.refresh_offset(logs.append)
-    radio.refresh_offset(logs.append)
+    radio.clock.refresh(logs.append)
+    radio.clock.refresh(logs.append)
     assert logs == ["  *** GPSDO offset is unavailable or stale, so scheduling uses the host NTP clock"]
 
 

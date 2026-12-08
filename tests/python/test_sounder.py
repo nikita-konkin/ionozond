@@ -61,18 +61,20 @@ def test_unknown_receiver_choice_is_refused(tmp_path):
     assert launch(tmp_path, "", SOUNDER_RECEIVER=choice).returncode != 0, "an unknown receiver choice was launched anyway"
 
 
-def test_soapy_hackrf_selects_htime_and_passes_the_shared_offset_path(tmp_path):
-    run = launch(tmp_path, "RADIO_ADDR=10.0.0.2\nJUMBO=4000\nSOUNDER_ARGS=--time-from-usrp old\n",
-                 SOUNDER_RECEIVER="soapy-hackrf", IONOZOND_GPSDO_OFFSET_FILE="/state/gpsdo.json")
-    assert run.stdout.split()[-4:] == ["--soapy", "driver=hackrf-htime",
-                                      "--gpsdo-offset-file", "/state/gpsdo.json"]
+def test_stock_hackrf_passes_its_sample_rate_and_shared_offset_path(tmp_path):
+    run = launch(tmp_path, "RADIO_ADDR=10.0.0.2\nSOUNDER_ARGS=--time-from-usrp old\n",
+                 SOUNDER_RECEIVER="hackrf", IONOZOND_GPSDO_OFFSET_FILE="/state/gpsdo.json",
+                 SOUNDER_SAMPLE_RATE="12500000")
+    assert run.stdout.split()[-9:] == ["--gpsdo-offset-file", "/state/gpsdo.json",
+                                      "--sample-rate", "12500000", "--args", "addr=10.0.0.2",
+                                      "--hackrf", "--hackrf-gain", "24"]
 
 
 def test_soapy_lime_accepts_per_instance_radio_settings(tmp_path):
     run = launch(tmp_path, "", SOUNDER_RECEIVER="soapy-lime",
                  SOAPY_DEVICE="driver=lime,serial=0009083401892807",
                  SOUNDER_SAMPLE_RATE="25e6", SOUNDER_GAIN="30", SOUNDER_ANTENNA="LNAW",
-                 IONOZOND_STATION_ID="yoshkar-ola-lime")
+                 IONOZOND_STATION_ID="yoshkar-ola-1-lime")
     assert run.stdout.split()[-10:] == ["--soapy", "driver=lime,serial=0009083401892807",
                                        "--sample-rate", "25e6", "--gain", "30", "--antenna",
-                                       "LNAW", "--station-id", "yoshkar-ola-lime"]
+                                       "LNAW", "--station-id", "yoshkar-ola-1-lime"]

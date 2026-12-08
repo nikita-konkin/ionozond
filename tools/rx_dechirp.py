@@ -67,7 +67,6 @@ LATE_JOIN = 10.0
 START_LEAD = 0.5
 GPSDO_OFFSET_MAX_AGE = 900
 NS_PER_SECOND = 10 ** 9
-HTIME_RATE = 10e6
 
 
 # ---------------------------------------------------------------- .lfs header
@@ -992,86 +991,39 @@ class SoapyTimingError(RuntimeError):
     """A device cannot establish or preserve the sample timeline."""
 
 
-class HTimeTrigger:
-    """Arm the next hardware PPS and date contiguous samples from its trigger."""
+class GpsdoFileClock:
+    """Apply fresh N210 clock measurements without opening the receiver."""
 
-    DISABLED = 0xffffffff
-    TICK_NS = 5
-    SETTINGS = {"clkout_enable", "hw_sync_mode", "htime.clk_freq",
-                "htime.mcu_clk_sync", "htime.divisor_next_pps",
-                "htime.seconds_next_pps", "htime.trig_delay_next_pps",
-                "htime.seconds_now", "htime.ticks_now"}
+    def __init__(self, path):
+        self.path = path
+        self.offset = 0.0
+        self.warned = False
 
-    def __init__(self, device, label, host_ns, target_ns, stop):
-        self.device = device
-        self.label = label
-        self.host_ns = host_ns
-        self.sent = 0
-        self.verified = False
-        before = host_ns()
-        clock = device.getHardwareTime()
-        after = host_ns()
-        if abs(clock - (before + after) // 2) > 100_000_000:
-            before = host_ns()
-            clock = device.getHardwareTime()
-            after = host_ns()
-        delta = clock - (before + after) // 2
-        if abs(delta) > 100_000_000:
-            raise SoapyTimingError("%s could not align the HTime clock to the host" % label)
-        second, delay = divmod(target_ns + delta - round(START_LEAD * NS_PER_SECOND), NS_PER_SECOND)
-        ticks = max(200_000, delay // self.TICK_NS)
-        boundary = second * NS_PER_SECOND
-        self.hardware_epoch = boundary + ticks * self.TICK_NS
-        self.epoch = self.hardware_epoch - delta
-        self.disable()
-        if device.getHardwareTime() >= boundary - NS_PER_SECOND:
-            raise SoapyTimingError("%s has insufficient lead to clear and arm the HTime trigger" % label)
-        while not stop["now"]:
-            now = device.getHardwareTime()
-            if now >= boundary - 800_000_000:
-                break
-            if host_ns() >= self.epoch:
-                raise SoapyTimingError("%s HTime clock did not advance to its arming window" % label)
-            time.sleep(0.05)
-        if stop["now"]:
-            return
-        if now >= boundary - 100_000_000:
-            raise SoapyTimingError("%s missed the HTime trigger arming window" % label)
-        device.writeSetting("hw_sync_mode", "true")
-        device.writeSetting("htime.seconds_next_pps", str(second))
-        device.writeSetting("htime.trig_delay_next_pps", str(ticks))
-        if device.getHardwareTime() >= boundary - 50_000_000:
-            raise SoapyTimingError("%s missed the HTime trigger arming window" % label)
+    def refresh(self, log):
+        """Keep the latest valid offset or fall back to the host clock."""
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            offset = float(data["offset"])
+            age = time.time_ns() / NS_PER_SECOND - float(data["measured_at"])
+            if math.isfinite(offset * NS_PER_SECOND) and 0 <= age <= GPSDO_OFFSET_MAX_AGE:
+                self.offset = offset
+                self.warned = False
+                return
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            pass
+        self.offset = 0.0
+        if not self.warned:
+            log("  *** GPSDO offset is unavailable or stale, so scheduling uses the host NTP clock")
+            self.warned = True
 
-    def disable(self):
-        """Clear the trigger compare at the next hardware PPS."""
-        self.device.writeSetting("htime.trig_delay_next_pps", str(self.DISABLED))
+    def now(self):
+        """Return corrected host time in seconds."""
+        return time.time() + self.offset
 
-    def timestamp(self, count, sr, log):
-        """Verify the armed clock once and advance by the exact sample count."""
-        if not self.verified:
-            before = self.host_ns()
-            try:
-                seconds = int(self.device.readSetting("htime.seconds_now"))
-                ticks = int(self.device.readSetting("htime.ticks_now"))
-                after = self.host_ns()
-                if after // NS_PER_SECOND != before // NS_PER_SECOND:
-                    seconds = int(self.device.readSetting("htime.seconds_now"))
-                    ticks = int(self.device.readSetting("htime.ticks_now"))
-                    before, after = after, self.host_ns()
-            except (TypeError, ValueError) as exc:
-                raise SoapyTimingError("%s could not read the armed HTime clock" % self.label) from exc
-            clock = seconds * NS_PER_SECOND + ticks * self.TICK_NS
-            residual = clock - (before + after) // 2
-            if clock < self.hardware_epoch or not 0 <= ticks < NS_PER_SECOND // self.TICK_NS or abs(residual) > 100_000_000:
-                raise SoapyTimingError("%s did not confirm the armed HTime trigger" % self.label)
-            log("  time     %s HTime clock is %+.6f s from the corrected host after the trigger"
-                % (self.label, residual / NS_PER_SECOND))
-            self.disable()
-            self.verified = True
-        timestamp = self.epoch + round(self.sent * NS_PER_SECOND / sr)
-        self.sent += count
-        return timestamp
+    def now_ns(self):
+        """Return corrected host time without rounding epoch nanoseconds."""
+        return time.time_ns() + round(self.offset * NS_PER_SECOND)
 
 
 class SoapyRadio:
@@ -1083,21 +1035,14 @@ class SoapyRadio:
         except ImportError as exc:
             raise RuntimeError("%s needs the SoapySDR Python bindings" % opts.soapy) from exc
         self.api = SoapySDR
-        self.opts = opts
+        self.clock = GpsdoFileClock(opts.gpsdo_offset_file)
         self.label = opts.soapy
         self.device = SoapySDR.Device(self.label)
         if not self.device.hasHardwareTime():
             raise self.missing_timestamps()
-        htime = HTimeTrigger.SETTINGS <= {entry.key for entry in self.device.getSettingInfo()}
-        if "driver=hackrf-htime" in self.label.split(",") and not htime:
-            raise SoapyTimingError("%s does not expose the required HTime trigger settings" % self.label)
-        self.htime = htime
-        self.htime_aligned = False
         self.rx = SoapySDR.SOAPY_SDR_RX
         self.device.setSampleRate(self.rx, 0, cfg["sample_rate"])
         self.sr = self.device.getSampleRate(self.rx, 0)
-        if self.htime and self.sr != HTIME_RATE:
-            raise ValueError("%s requires a 10 MS/s sample rate for HTime" % self.label)
         self.tuned = None
         self.tune(first_cf)
         if opts.gain is not None:
@@ -1108,120 +1053,54 @@ class SoapyRadio:
         self.spb = max(self.dec, opts.spb // self.dec * self.dec)
         self.nbuf = max(3, opts.buffers)
         self.pool = [np.empty((1, self.spb), dtype=np.complex64) for _ in range(self.nbuf)]
-        self.offset = 0.0
-        self.warned_offset = False
-        self.start_lead = 3.0 if self.htime else START_LEAD
 
     def missing_timestamps(self):
         """Name the device that cannot date samples."""
-        hint = ", so use driver=hackrf-htime with the HTime firmware" if "driver=hackrf" in self.label.split(",") else ""
-        return SoapyTimingError("%s has no receive timestamps%s" % (self.label, hint))
+        return SoapyTimingError("%s has no receive timestamps" % self.label)
 
     def tune(self, cf):
         if cf != self.tuned:
             self.device.setFrequency(self.rx, 0, cf)
             self.tuned = cf
 
-    def refresh_offset(self, log):
-        """Use only current, finite GPSDO measurements from this host."""
-        path = self.opts.gpsdo_offset_file
-        try:
-            with open(path, encoding="utf-8") as fh:
-                data = json.load(fh)
-            offset = float(data["offset"])
-            age = self.host_ns(use_offset=False) / NS_PER_SECOND - float(data["measured_at"])
-            if math.isfinite(offset * NS_PER_SECOND) and 0 <= age <= GPSDO_OFFSET_MAX_AGE:
-                self.offset = offset
-                self.warned_offset = False
-                return
-        except (OSError, ValueError, TypeError, KeyError, OverflowError):
-            pass
-        self.offset = 0.0
-        if not self.warned_offset:
-            log("  *** GPSDO offset is unavailable or stale, so scheduling uses the host NTP clock")
-            self.warned_offset = True
-
-    def host_ns(self, use_offset=True):
-        """Return the current host clock in the selected time base."""
-        now = time.time_ns()
-        return now + round(self.offset * NS_PER_SECOND) if use_offset else now
-
-    def start(self, target_ns, log, stop):
-        """Arm a receive clock before activating the stream."""
-        self.trigger = None
+    @contextmanager
+    def receiving(self):
+        """Activate a receive stream and release it after every attempt."""
         self.clock_aligned = False
         self.stream = self.device.setupStream(self.rx, self.api.SOAPY_SDR_CF32, [0])
-        if self.htime:
-            if not self.htime_aligned:
-                self.device.writeSetting("clkout_enable", "true")
-                self.device.writeSetting("htime.mcu_clk_sync", "true")
-                self.device.writeSetting("htime.clk_freq", str(HTIME_RATE))
-                self.device.writeSetting("htime.divisor_next_pps", str(NS_PER_SECOND // HTimeTrigger.TICK_NS - 1))
-                self.device.setHardwareTime(self.host_ns())
-                self.htime_aligned = True
-            self.trigger = HTimeTrigger(self.device, self.label, self.host_ns, target_ns, stop)
-            if stop["now"]:
-                return
-            self.read_size = self.device.getStreamMTU(self.stream)
-            if not 0 < self.read_size <= self.spb:
-                raise ValueError("%s needs at least %d samples per receive buffer"
-                                 % (self.label, self.read_size))
-            result = self.device.activateStream(self.stream)
-            if self.device.getHardwareTime() >= self.trigger.hardware_epoch:
-                raise SoapyTimingError("%s activated after its HTime trigger" % self.label)
-        else:
-            self.read_size = self.spb
-            result = self.device.activateStream(self.stream)
-        if result != 0:
-            raise RuntimeError("%s could not activate RX (%s)" % (self.label, self.api.errToStr(result)))
-        self.log = log
-
-    @contextmanager
-    def receiving(self, target_ns, log, stop):
-        """Release the stream and clear the trigger after every capture attempt."""
-        self.stream = None
         try:
-            self.start(target_ns, log, stop)
-            yield
-        finally:
+            result = self.device.activateStream(self.stream)
+            if result != 0:
+                raise RuntimeError("%s could not activate RX (%s)" % (self.label, self.api.errToStr(result)))
             try:
-                if self.stream is not None:
-                    try:
-                        self.device.deactivateStream(self.stream)
-                    finally:
-                        self.device.closeStream(self.stream)
+                yield
             finally:
-                if self.htime:
-                    self.device.writeSetting("htime.trig_delay_next_pps", str(HTimeTrigger.DISABLED))
+                self.device.deactivateStream(self.stream)
+        finally:
+            self.device.closeStream(self.stream)
 
     def recv(self, buf, timeout):
         """Return samples and expose their first timestamp in integer nanoseconds."""
-        result = self.device.readStream(self.stream, [buf[0]], self.read_size,
+        result = self.device.readStream(self.stream, [buf[0]], self.spb,
                                         timeoutUs=int(timeout * 1e6))
         self.error_code = "none"
         if result.ret <= 0:
             if result.ret in (0, self.api.SOAPY_SDR_TIMEOUT):
                 self.error_code = "timeout"
             elif result.ret == self.api.SOAPY_SDR_OVERFLOW:
-                if self.trigger:
-                    raise RuntimeError("%s lost samples after its HTime trigger" % self.label)
                 self.error_code = "overflow"
             else:
                 self.error_code = "%s receive failed (%s)" % (self.label, self.api.errToStr(result.ret))
             return 0
-        trigger_time = self.trigger.timestamp(result.ret, self.sr, self.log) if self.trigger else None
-        if result.flags & self.api.SOAPY_SDR_HAS_TIME:
-            if self.trigger is None and not self.clock_aligned:
-                self.device.setHardwareTime(self.host_ns())
-                self.clock_aligned = True
-                return 0
-            if result.timeNs <= 0:
-                raise self.missing_timestamps()
-            self.time_ns = result.timeNs
-        elif trigger_time is not None:
-            self.time_ns = trigger_time
-        else:
+        if not result.flags & self.api.SOAPY_SDR_HAS_TIME:
             raise self.missing_timestamps()
+        if not self.clock_aligned:
+            self.device.setHardwareTime(self.clock.now_ns())
+            self.clock_aligned = True
+            return 0
+        if result.timeNs <= 0:
+            raise self.missing_timestamps()
+        self.time_ns = result.timeNs
         return result.ret
 
 
@@ -1259,7 +1138,7 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
     # Without GPS there is nothing better than this host, so the offset is
     # measured and applied. That also covers a radio still counting from boot.
     if soapy:
-        offset = radio.offset
+        offset = radio.clock.offset
     elif getattr(opts, "gpsdo_offset_file", ""):
         offset = radio.offset(log)
     else:
@@ -1283,12 +1162,11 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
         time.sleep(0.5)
 
     if soapy:
-        radio.refresh_offset(log)
-        offset = radio.offset
+        radio.clock.refresh(log)
+        offset = radio.clock.offset
     radio_now = time.time() + offset
-    start_lead = radio.start_lead if soapy else START_LEAD
     lead = target - radio_now
-    skip = 0 if lead >= start_lead else int(math.ceil((start_lead - lead) * sr / dec)) * dec
+    skip = 0 if lead >= START_LEAD else int(math.ceil((START_LEAD - lead) * sr / dec)) * dec
     if skip >= result["wanted"]:
         raise ValueError("the sounding ended %.1f s before the radio could start" % (skip / sr - dur))
     target += skip / sr
@@ -1418,7 +1296,7 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
     last_tick = 0.0
     timing_error = None
     target_ns = int(t1) * NS_PER_SECOND + round((t1 % 1) * NS_PER_SECOND + skip * NS_PER_SECOND / sr)
-    stream = radio.receiving(target_ns, log, stop) if soapy else nullcontext()
+    stream = radio.receiving() if soapy else nullcontext()
 
     with stream, open(path, "wb") as fh:
         # Before anything else, and flushed: the worker writes through
@@ -2238,8 +2116,8 @@ def run_live(opts, cfg, sounders):
         now = time.time()
         current_windows = windows
         if soapy:
-            radio.refresh_offset(log)
-            now = radio.host_ns() / NS_PER_SECOND
+            radio.clock.refresh(log)
+            now = radio.clock.now()
             current_windows = retuned_windows(windows, radio.sr, outroot, now)
         sounder, t0, t1, dur = pick_next(current_windows, now=now, after_slots=after_slots)
         after_slots[sounder["name"]] = t0
@@ -2272,7 +2150,7 @@ def run_live(opts, cfg, sounders):
                 break
             # Sit out this window rather than spinning: the next one is a whole
             # repetition period away and nothing will have changed before then.
-            while time.time() + (radio.offset if soapy else 0) < t1 + dur and not stop["now"]:
+            while (radio.clock.now() if soapy else time.time()) < t1 + dur and not stop["now"]:
                 time.sleep(1.0)
             continue
         skips = 0
@@ -2313,7 +2191,7 @@ def run_live(opts, cfg, sounders):
             if limit and done >= limit:
                 break
             # Sit out the rest of this window rather than hammering it.
-            while time.time() + (radio.offset if soapy else 0) < t1 + dur and not stop["now"]:
+            while (radio.clock.now() if soapy else time.time()) < t1 + dur and not stop["now"]:
                 time.sleep(1.0)
             continue
 
@@ -2669,8 +2547,9 @@ def run_hackrf(opts, cfg, sounders):
     The HackRF has no UHD driver, no PPS input and a 20 MS/s ceiling, so the
     USRP streaming loop is replaced wholesale: hackrf_transfer records a raw
     int8 IQ file, which is dechirped with the same Dechirper while it grows.
-    Time comes from this host's clock, or from an N210's GPSDO with
-    --time-from-usrp. The stream start is estimated from the growth of the
+    Time comes from the host, optionally corrected by the shared GPSDO
+    offset file, or directly from an N210's GPSDO with --time-from-usrp.
+    The stream start is estimated from the growth of the
     capture file (see stream_epoch), which leaves the constant part of the
     USB and write latency in the delay axis; on the station laptop that is a
     fraction of a millisecond.
@@ -2720,12 +2599,17 @@ def run_hackrf(opts, cfg, sounders):
         % (opts.hackrf_gain, opts.hackrf_vga,
            "on" if opts.hackrf_amp else "off"))
     utc = None
+    file_clock = None
     if getattr(opts, "time_from_usrp", ""):
         utc = UsrpTime(opts.time_from_usrp, log)
+    elif getattr(opts, "gpsdo_offset_file", ""):
+        file_clock = GpsdoFileClock(opts.gpsdo_offset_file)
     if utc is not None and utc.valid:
         log("  timing   UTC from the USRP GPSDO at %s; the HackRF is the"
             % opts.time_from_usrp)
         log("           receiver, and t0 is scheduled against real UTC")
+    elif file_clock is not None:
+        log("  timing   checking for a shared GPSDO offset at %s" % file_clock.path)
     else:
         log("  timing   host clock -- no GPSDO/PPS on a HackRF, so the delay")
         log("           axis is good to this host's clock (1 ms ~ 300 km)")
@@ -2734,6 +2618,8 @@ def run_hackrf(opts, cfg, sounders):
         log("  scratch  removed %s left by stopped runs" % ", ".join(stale))
 
     def now_utc():
+        if file_clock is not None:
+            return file_clock.now()
         return utc.now() if (utc is not None and utc.valid) else time.time()
 
     publication = Publication(opts, cfg, outroot, log)
@@ -2759,6 +2645,8 @@ def run_hackrf(opts, cfg, sounders):
     auto_band = any(s["cf"] == "auto" for s in sounders)
     after_slots = {}
     while not stop["now"]:
+        if file_clock is not None:
+            file_clock.refresh(log)
         if auto_band:
             now = now_utc()
             current = list(retuned_windows(windows, sr, outroot, now))
@@ -2801,7 +2689,12 @@ def run_hackrf(opts, cfg, sounders):
         # Start early and trim, rather than starting at t1 and living with the
         # ~0.6-0.8 s between process launch and the first captured sample.
         # The excess is discarded by sample count, so sample 0 lands on t1.
-        while now_utc() < t1 - lead and not stop["now"]:
+        while not stop["now"]:
+            if now_utc() >= t1 - lead:
+                if file_clock is not None:
+                    file_clock.refresh(log)
+                if now_utc() >= t1 - lead:
+                    break
             time.sleep(0.05)
         if stop["now"]:
             break
@@ -3202,7 +3095,7 @@ def main():
                     help="1 = dechirp on a worker thread (default), 0 = inline")
     ap.add_argument("--no-gpsdo", action="store_true")
     ap.add_argument("--soapy", default="", metavar="DEVICE",
-                    help="receive through SoapySDR using a timestamp-capable device or HTime trigger")
+                    help="receive through SoapySDR using a device with receive timestamps")
     ap.add_argument("--sample-rate", type=float, metavar="HZ",
                     help="override the configured live sample rate")
     ap.add_argument("--center-frequency", type=float, metavar="HZ",
@@ -3210,7 +3103,7 @@ def main():
     ap.add_argument("--gain", type=float, metavar="DB", help="set the UHD or SoapySDR RX gain")
     ap.add_argument("--antenna", default="", help="select the UHD or SoapySDR RX antenna")
     ap.add_argument("--gpsdo-offset-file", default="", metavar="PATH",
-                    help="publish the live USRP GPSDO offset or read it for SoapySDR")
+                    help="publish the live USRP GPSDO offset or read it for HackRF or SoapySDR")
     ap.add_argument("--station-id", default="", help="override the receiving station name in capture products")
     ap.add_argument("--no-sidecar", dest="sidecar", action="store_false",
                     default=True,
@@ -3290,8 +3183,6 @@ def main():
     if opts.repair:
         return repair_header(opts, cfg, sounders[0])
     sample_rate = opts.sample_rate
-    if sample_rate is None and "driver=hackrf-htime" in opts.soapy.split(","):
-        sample_rate = HTIME_RATE
     if opts.soapy and (sample_rate is not None or opts.center_frequency is not None):
         sounders = [dict(s, f0=s["cf"] - cfg["sample_rate"] / 2)
                     if not s.get("f0") and s["cf"] != "auto" else s for s in sounders]
