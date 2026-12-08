@@ -181,6 +181,58 @@ before every START with the receiver and radio address from its parameters
 dialog. polkit older than 0.106 cannot limit a grant to one unit, so on such a
 host the script installs no rule and says so.
 
+## Dual receiver stations
+
+`18-install-service.sh` also installs `ionozond-sounder@.service`. Every
+instance reads `/etc/default/ionozond` followed by
+`/etc/default/ionozond-<instance>`. Share `IONOZOND_CONFIG` for the schedule
+and set a separate `IONOZOND_ARCHIVE`, `IONOZOND_STATION_ID` and
+`SOUNDER_RECEIVER` in each instance file. Optional overrides are
+`SOUNDER_SAMPLE_RATE` and `SOUNDER_CENTER_FREQ` in Hz, `SOUNDER_GAIN` in dB,
+and `SOUNDER_ANTENNA`. Use `n210-gpsdo` for `@usrp` and
+`hackrf` or `soapy-lime` for the USB receiver. Set `f0` to the actual
+transmitter sweep start in the shared schedule. With `cf='auto'`, the
+HackRF uses the selected sample rate to choose the receive band. The
+HackRF backend accepts 2–20 MS/s. Use at most 12.5 MS/s on 666's USB 2.0
+connection.
+
+On 666, install the `hackrf` package for `hackrf_transfer` and use stock
+HackRF One firmware. Put these settings in `/etc/default/ionozond-hackrf`.
+
+```ini
+SOUNDER_RECEIVER=hackrf
+SOUNDER_SAMPLE_RATE=12500000
+IONOZOND_ARCHIVE=/var/lib/ionozond/hackrf
+IONOZOND_STATION_ID=yoshkar-ola-2-hackrf
+```
+
+On the ZBook, install `python3-soapysdr`, `soapysdr-tools`,
+`soapysdr-module-lms7` and `limesuite-udev`. Put these settings in
+`/etc/default/ionozond-lime`.
+
+```ini
+SOUNDER_RECEIVER=soapy-lime
+SOAPY_DEVICE=driver=lime,serial=0009083401892807
+SOUNDER_SAMPLE_RATE=25000000
+IONOZOND_ARCHIVE=/var/lib/ionozond/lime
+IONOZOND_STATION_ID=yoshkar-ola-1-lime
+```
+
+The N210 instance publishes its GPSDO-minus-host offset to
+`/var/lib/ionozond/gpsdo-offset.json`. The USB instance uses the host NTP
+clock if the measurement is missing or over 15 minutes old. The HackRF
+applies the offset to the schedule and capture-size probe times, retaining
+the USB and write latency of the existing estimate. LimeSDR requires
+timestamps on received sample buffers. Reserve `--time-from-usrp` for the
+single-receiver setup where the HackRF can open the N210 itself.
+
+On a dual receiver station, stop and disable `ionozond-sounder.service`
+before starting `ionozond-sounder@usrp`. Use `systemctl` to manage the
+instances. Configure each site agent with its own station ID and its
+corresponding instance as the target. The console's service controls and
+the default prune and NAS timers refer to the original unit or shared
+archive settings.
+
 ## UHD on Ubuntu 24.04
 
 ```bash

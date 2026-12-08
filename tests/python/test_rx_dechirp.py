@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import echo_window
+from lfs_info import read_header
 import lfp_products
 import rx_dechirp
 
@@ -124,6 +125,82 @@ def test_capture_fraction_follows_the_bytes_on_disk():
 def test_capture_fraction_never_passes_one():
     wanted = np.random.randint(10 ** 6, 10 ** 9)
     assert rx_dechirp.capture_fraction(2 * wanted + np.random.randint(2, 10 ** 6), wanted) == 1.0, "fraction ran past a full capture"
+
+
+def hackrf_capture(tmp_path, monkeypatch, capsys, measurement, legacy=False):
+    """Run the stock backend against a virtual clock and a growing IQ capture."""
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(rx_dechirp.time, "time", lambda: clock.now)
+    monkeypatch.setattr(rx_dechirp.time, "time_ns", lambda: round(clock.now * 1e9))
+    monkeypatch.setattr(rx_dechirp.time, "sleep",
+                        lambda seconds: setattr(clock, "now", round(clock.now + seconds, 6)))
+    monkeypatch.setattr(signal, "signal", lambda *_: None)
+
+    class Transfer:
+        """Write one batch and advance the clock by its duration."""
+
+        def __init__(self, cmd, **kwargs):
+            self.path = cmd[cmd.index("-r") + 1]
+            self.rate = int(cmd[cmd.index("-s") + 1])
+            self.samples = int(cmd[cmd.index("-n") + 1])
+            self.started = clock.now
+            self.wrote = False
+            transfers.append(self)
+
+        def poll(self):
+            if self.wrote:
+                return 0
+            with open(self.path, "wb") as fh:
+                fh.write(b"\x01\x00" * self.samples)
+            clock.now += self.samples / self.rate
+            self.wrote = True
+            return None
+
+        def wait(self):
+            return 0
+
+    transfers = []
+    monkeypatch.setattr(subprocess, "Popen", Transfer)
+    state = tmp_path / "offset.json"
+    if measurement is not None:
+        state.write_text(measurement)
+    config = tmp_path / "schedule.py"
+    tx = dict(name="NIC5", lat=0, lon=0, rate=100e3, cf=12e6, chirpt=3, dur=0.01, rep=10)
+    config.write_text("sample_rate = 25e6\ndec = 10\nsounders = %r\n" % [[tx]])
+    archive = tmp_path / "archive"
+    argv = ["rx_dechirp.py", "--hackrf", "--sample-rate", "2000000",
+            "--config", str(config), "--outdir", str(archive), "--gpsdo-offset-file", str(state),
+            "--hackrf-workdir", str(tmp_path / "scratch"), "--hackrf-lead", "0.25",
+            "--no-sidecar", "--no-h5"]
+    if legacy:
+        argv.extend(("--time-from-usrp", "addr=10.0.0.2"))
+        monkeypatch.setattr(rx_dechirp, "UsrpTime", lambda *_: SimpleNamespace(
+            valid=True, now=lambda: clock.now + 0.25))
+    monkeypatch.setattr(sys, "argv", argv)
+    rc = rx_dechirp.main()
+    path, = archive.rglob("*.lfs")
+    header = read_header(path)
+    output = capsys.readouterr().out
+    warnings = [line.strip() for line in output.splitlines() if "host NTP clock" in line]
+    timing = next(line.strip() for line in output.splitlines() if "stream start from" in line)
+    return rc, header["start_epoch"], transfers[0].started, transfers[0].rate, timing, warnings
+
+
+def test_hackrf_applies_a_fresh_gpsdo_offset_to_its_schedule_and_size_probes(tmp_path, monkeypatch, capsys):
+    result = hackrf_capture(tmp_path, monkeypatch, capsys, '{"offset": 0.25, "measured_at": 999}')
+    assert result == (0, 1013, 1012.5, 2_000_000, "timing   stream start from 1 size probes, -250 ms vs band entry", [])
+
+
+@pytest.mark.parametrize("measurement", [None, '{"offset": 0.25, "measured_at": 99}'])
+def test_hackrf_uses_ntp_and_warns_once_when_its_offset_is_unavailable(tmp_path, monkeypatch, capsys, measurement):
+    result = hackrf_capture(tmp_path, monkeypatch, capsys, measurement)
+    assert result == (0, 1003, 1002.75, 2_000_000, "timing   stream start from 1 size probes, -250 ms vs band entry",
+                      ["*** GPSDO offset is unavailable or stale, so scheduling uses the host NTP clock"])
+
+
+def test_hackrf_gives_the_explicit_usrp_connection_precedence_over_the_offset_file(tmp_path, monkeypatch, capsys):
+    result = hackrf_capture(tmp_path, monkeypatch, capsys, None, legacy=True)
+    assert result == (0, 1013, 1012.5, 2_000_000, "timing   stream start from 1 size probes, -250 ms vs band entry", [])
 
 
 def growing(tmp_path, count):

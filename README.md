@@ -196,6 +196,13 @@ absolute in the installed unit, rewritten for the operator by scripts 18 and
 | HackRF One (USRP GPSDO time) | `--hackrf --hackrf-gain 24 --time-from-usrp addr=$RADIO_ADDR` | the N210's GPSDO, read over UHD |
 | As configured | `SOUNDER_ARGS` from `/etc/default/ionozond` | whatever that says |
 
+For a second receiver, set `SOUNDER_RECEIVER=hackrf` (HackRF One with stock
+firmware) or `SOUNDER_RECEIVER=soapy-lime` (LimeSDR-USB). Set `SOAPY_DEVICE`
+to pin the Lime receiver's serial. The Lime path uses driver timestamps.
+The HackRF path estimates the first sample time from the growing capture
+file. Both can use the N210 instance's shared GPSDO offset. See
+[the dual receiver setup](tools/host-setup/README.md#dual-receiver-stations).
+
 Set **Начало свипа, МГц** in the sounder's schedule to the transmitter's
 sweep start in MHz. The console writes it as `f0` in Hz in `chirp_config.py`.
 A blank or zero field preserves the legacy window, which assumes the sweep

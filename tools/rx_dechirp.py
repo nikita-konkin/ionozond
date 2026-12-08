@@ -38,6 +38,8 @@ because a complex exponential over 25e6 points per second is far too slow.
 
 import argparse
 import calendar
+from contextlib import contextmanager, nullcontext
+import json
 import math
 import os
 import queue
@@ -45,6 +47,7 @@ import re
 import shutil
 import struct
 import sys
+import tempfile
 import threading
 import time
 
@@ -62,6 +65,8 @@ HACKRF_MAX_RATE = 20e6
 AUTO_BAND_MARGIN = 2e6
 LATE_JOIN = 10.0
 START_LEAD = 0.5
+GPSDO_OFFSET_MAX_AGE = 900
+NS_PER_SECOND = 10 ** 9
 
 
 # ---------------------------------------------------------------- .lfs header
@@ -747,6 +752,10 @@ class Radio:
         self.usrp, self.uhd = open_radio(opts.args, opts.subdev, self.sr,
                                          first_cf, use_gpsdo=not opts.no_gpsdo)
         self.sr = self.usrp.get_rx_rate()
+        if getattr(opts, "gain", None) is not None:
+            self.usrp.set_rx_gain(opts.gain, 0)
+        if getattr(opts, "antenna", ""):
+            self.usrp.set_rx_antenna(opts.antenna, 0)
         self.tuned = first_cf
         self.gps = None                  # unknown until discipline() runs
         self.clock_set = False
@@ -943,18 +952,163 @@ class Radio:
             log("  *** Without GPS the delay axis is only as good as this")
             log("  *** host's clock. A millisecond is about 300 km of range.")
 
-    def offset(self):
+    def offset(self, log=None):
         """radio time minus system time, or None if unreadable."""
         try:
-            return self.usrp.get_time_now().get_real_secs() - time.time()
+            radio_time = self.usrp.get_time_now().get_real_secs()
+            measured_at = time.time()
         except Exception:
             return None
+        offset = radio_time - measured_at
+        path = getattr(self.opts, "gpsdo_offset_file", "")
+        if (log is not None and path and self.authority == "radio"
+                and math.isfinite(offset) and self.gps_locked(tries=1)):
+            try:
+                write_gpsdo_offset(path, offset, measured_at)
+            except OSError as exc:
+                log("  *** could not publish the GPSDO offset to %s (%s)" % (path, exc))
+            else:
+                log("  time     GPSDO is %+.6f s from this host" % offset)
+        return offset
+
+
+def write_gpsdo_offset(path, offset, measured_at):
+    """Publish one complete clock measurement with a same-directory rename."""
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(os.path.abspath(path)),
+                                         encoding="utf-8", delete=False) as fh:
+            temp = fh.name
+            json.dump({"offset": offset, "measured_at": measured_at}, fh, allow_nan=False)
+        os.replace(temp, path)
+        temp = None
+    finally:
+        if temp is not None:
+            os.unlink(temp)
+
+
+class SoapyTimingError(RuntimeError):
+    """A device cannot establish or preserve the sample timeline."""
+
+
+class GpsdoFileClock:
+    """Apply fresh N210 clock measurements without opening the receiver."""
+
+    def __init__(self, path):
+        self.path = path
+        self.offset = 0.0
+        self.warned = False
+
+    def refresh(self, log):
+        """Keep the latest valid offset or fall back to the host clock."""
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            offset = float(data["offset"])
+            age = time.time_ns() / NS_PER_SECOND - float(data["measured_at"])
+            if math.isfinite(offset * NS_PER_SECOND) and 0 <= age <= GPSDO_OFFSET_MAX_AGE:
+                self.offset = offset
+                self.warned = False
+                return
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            pass
+        self.offset = 0.0
+        if not self.warned:
+            log("  *** GPSDO offset is unavailable or stale, so scheduling uses the host NTP clock")
+            self.warned = True
+
+    def now(self):
+        """Return corrected host time in seconds."""
+        return time.time() + self.offset
+
+    def now_ns(self):
+        """Return corrected host time without rounding epoch nanoseconds."""
+        return time.time_ns() + round(self.offset * NS_PER_SECOND)
+
+
+class SoapyRadio:
+    """Feed the live capture pipeline complex samples dated by the device."""
+
+    def __init__(self, opts, cfg, first_cf):
+        try:
+            import SoapySDR
+        except ImportError as exc:
+            raise RuntimeError("%s needs the SoapySDR Python bindings" % opts.soapy) from exc
+        self.api = SoapySDR
+        self.clock = GpsdoFileClock(opts.gpsdo_offset_file)
+        self.label = opts.soapy
+        self.device = SoapySDR.Device(self.label)
+        if not self.device.hasHardwareTime():
+            raise self.missing_timestamps()
+        self.rx = SoapySDR.SOAPY_SDR_RX
+        self.device.setSampleRate(self.rx, 0, cfg["sample_rate"])
+        self.sr = self.device.getSampleRate(self.rx, 0)
+        self.tuned = None
+        self.tune(first_cf)
+        if opts.gain is not None:
+            self.device.setGain(self.rx, 0, opts.gain)
+        if opts.antenna:
+            self.device.setAntenna(self.rx, 0, opts.antenna)
+        self.dec = int(cfg["dec"])
+        self.spb = max(self.dec, opts.spb // self.dec * self.dec)
+        self.nbuf = max(3, opts.buffers)
+        self.pool = [np.empty((1, self.spb), dtype=np.complex64) for _ in range(self.nbuf)]
+
+    def missing_timestamps(self):
+        """Name the device that cannot date samples."""
+        return SoapyTimingError("%s has no receive timestamps" % self.label)
+
+    def tune(self, cf):
+        if cf != self.tuned:
+            self.device.setFrequency(self.rx, 0, cf)
+            self.tuned = cf
+
+    @contextmanager
+    def receiving(self):
+        """Activate a receive stream and release it after every attempt."""
+        self.clock_aligned = False
+        self.stream = self.device.setupStream(self.rx, self.api.SOAPY_SDR_CF32, [0])
+        try:
+            result = self.device.activateStream(self.stream)
+            if result != 0:
+                raise RuntimeError("%s could not activate RX (%s)" % (self.label, self.api.errToStr(result)))
+            try:
+                yield
+            finally:
+                self.device.deactivateStream(self.stream)
+        finally:
+            self.device.closeStream(self.stream)
+
+    def recv(self, buf, timeout):
+        """Return samples and expose their first timestamp in integer nanoseconds."""
+        result = self.device.readStream(self.stream, [buf[0]], self.spb,
+                                        timeoutUs=int(timeout * 1e6))
+        self.error_code = "none"
+        if result.ret <= 0:
+            if result.ret in (0, self.api.SOAPY_SDR_TIMEOUT):
+                self.error_code = "timeout"
+            elif result.ret == self.api.SOAPY_SDR_OVERFLOW:
+                self.error_code = "overflow"
+            else:
+                self.error_code = "%s receive failed (%s)" % (self.label, self.api.errToStr(result.ret))
+            return 0
+        if not result.flags & self.api.SOAPY_SDR_HAS_TIME:
+            raise self.missing_timestamps()
+        if not self.clock_aligned:
+            self.device.setHardwareTime(self.clock.now_ns())
+            self.clock_aligned = True
+            return 0
+        if result.timeNs <= 0:
+            raise self.missing_timestamps()
+        self.time_ns = result.timeNs
+        return result.ret
 
 
 def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
     """Record and dechirp one sounding. Returns a dict describing what happened."""
 
-    uhd = radio.uhd
+    soapy = isinstance(radio, SoapyRadio)
+    uhd = None if soapy else radio.uhd
     sr, dec, spb = radio.sr, radio.dec, radio.spb
     cf = float(sounder["cf"])
     rate = float(sounder["rate"])
@@ -983,11 +1137,16 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
     #
     # Without GPS there is nothing better than this host, so the offset is
     # measured and applied. That also covers a radio still counting from boot.
-    offset = radio.offset()
+    if soapy:
+        offset = radio.clock.offset
+    elif getattr(opts, "gpsdo_offset_file", ""):
+        offset = radio.offset(log)
+    else:
+        offset = radio.offset()
     if offset is None:
         log("  *** cannot read the radio's clock; assuming it matches ours")
         offset = 0.0
-    target = t1 if radio.authority == "radio" else t1 + offset
+    target = t1 if soapy or radio.authority == "radio" else t1 + offset
 
     # Wait in short steps -- so a stop signal is acted on within half a second
     # rather than whenever the radio next returns -- and measure the remaining
@@ -1002,6 +1161,9 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
             return result
         time.sleep(0.5)
 
+    if soapy:
+        radio.clock.refresh(log)
+        offset = radio.clock.offset
     radio_now = time.time() + offset
     lead = target - radio_now
     skip = 0 if lead >= START_LEAD else int(math.ceil((START_LEAD - lead) * sr / dec)) * dec
@@ -1014,28 +1176,29 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
         log("  joining late: the first %.3f s of the sweep (%.1f kHz) are left blank"
             % (skip / sr, skip / sr * rate / 1e3))
 
-    if abs(offset) > 1.0:
+    if not soapy and abs(offset) > 1.0:
         log("  radio clock is %+.3f s from this host; scheduling against %s"
             % (offset, "the radio (GPS)" if radio.authority == "radio"
                else "this host"))
 
-    cmd = uhd.types.StreamCMD(uhd.types.StreamMode.start_cont)
-    timed = False
-    if lead < START_LEAD:
-        log("  *** %.2f s until the start in the radio's clock -- too late to"
-            % lead)
-        log("  *** schedule. Starting now; the sweep will not be aligned.")
-    else:
-        try:
-            cmd.stream_now = False
-            cmd.time_spec = uhd.types.TimeSpec(float(target))
+    if not soapy:
+        cmd = uhd.types.StreamCMD(uhd.types.StreamMode.start_cont)
+        timed = False
+        if lead < START_LEAD:
+            log("  *** %.2f s until the start in the radio's clock -- too late to"
+                % lead)
+            log("  *** schedule. Starting now; the sweep will not be aligned.")
+        else:
+            try:
+                cmd.stream_now = False
+                cmd.time_spec = uhd.types.TimeSpec(float(target))
+                radio.streamer.issue_stream_cmd(cmd)
+                timed = True
+            except Exception as exc:
+                log("  timed start refused (%s)" % exc)
+        if not timed:
+            cmd.stream_now = True
             radio.streamer.issue_stream_cmd(cmd)
-            timed = True
-        except Exception as exc:
-            log("  timed start refused (%s)" % exc)
-    if not timed:
-        cmd.stream_now = True
-        radio.streamer.issue_stream_cmd(cmd)
     result["lead"] = lead
 
     dech = Dechirper(sr, f0, rate, dec, skip)
@@ -1131,8 +1294,11 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
     waited = 0.0
     began = None
     last_tick = 0.0
+    timing_error = None
+    target_ns = int(t1) * NS_PER_SECOND + round((t1 % 1) * NS_PER_SECOND + skip * NS_PER_SECOND / sr)
+    stream = radio.receiving() if soapy else nullcontext()
 
-    with open(path, "wb") as fh:
+    with stream, open(path, "wb") as fh:
         # Before anything else, and flushed: the worker writes through
         # ndarray.tofile, which goes at the file descriptor rather than through
         # this object's buffer. Leaving 512 bytes in the buffer while another
@@ -1157,8 +1323,20 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
                 result["aborted"] = True
                 break
             timeout = 10.0 if began is None else 2.0
-            got = radio.streamer.recv(buf, radio.metadata, timeout)
-            code = str(radio.metadata.error_code).lower()
+            if soapy:
+                try:
+                    got = radio.recv(buf, timeout)
+                except SoapyTimingError as exc:
+                    timing_error = exc
+                    break
+                except RuntimeError as exc:
+                    result["error"] = str(exc)
+                    break
+                error_code = radio.error_code
+            else:
+                got = radio.streamer.recv(buf, radio.metadata, timeout)
+                error_code = str(radio.metadata.error_code)
+            code = error_code.lower()
             if "overflow" in code:
                 overflows += 1
             elif "timeout" in code and began is None:
@@ -1172,10 +1350,32 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
                     break
                 continue
             elif "none" not in code and got == 0:
-                result["error"] = str(radio.metadata.error_code)
+                result["error"] = error_code
                 break
             if got <= 0:
+                if soapy and time.time() + offset > target + dur + 15.0:
+                    result["error"] = "%s did not complete its receive window" % radio.label
+                    break
                 continue
+            gap = 0
+            if soapy:
+                expected = skip + round((radio.time_ns - target_ns) * sr / NS_PER_SECOND)
+                gap = expected - fed
+                if gap < 0:
+                    trim = min(got, -gap)
+                    got -= trim
+                    if not got:
+                        if time.time() + offset > target + 15.0:
+                            result["error"] = "%s receive timestamps did not reach the scheduled capture" % radio.label
+                            break
+                        continue
+                    buf[0, :got] = buf[0, trim:trim + got]
+                    gap = 0
+                if began is not None and not fill_gaps:
+                    gap = 0
+                if gap > MAX_GAP_FILL or gap >= wanted - fed:
+                    result["error"] = "%s receive timestamps skipped the remaining capture window or more than one second" % radio.label
+                    break
             if began is None:
                 began = time.time()
             if got != spb:
@@ -1197,7 +1397,7 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
             # Padding the gap with zeros rather than re-basing the phase keeps
             # the whitener, the decimator and the file length all aligned; the
             # lost stretch goes blank instead of taking the rest with it.
-            if fill_gaps and md_secs(radio.metadata) is not None:
+            if not soapy and fill_gaps and md_secs(radio.metadata) is not None:
                 ts = md_secs(radio.metadata)
                 if t_zero is None:
                     t_zero = ts
@@ -1220,35 +1420,36 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
                 if 0 < gap < GAP_DEAD_BAND:
                     drift_total += gap
                     gap = 0
-                if gap > 0:
-                    gap = min(gap, wanted - fed, MAX_GAP_FILL)
-                    gap_total += gap
-                    # Where in the sweep, so a pattern is visible. Losses
-                    # bunched at the start mean something else on the machine
-                    # is busy then -- the console rendering the capture that
-                    # just landed, say -- while losses spread evenly mean the
-                    # link simply cannot hold the rate.
-                    gap_marks.append((fed / sr, gap / sr))
-                    while gap > 0:
-                        chunk = min(gap, spb)
-                        zeros = np.zeros((1, chunk), dtype=np.complex64)
-                        if thread is not None:
-                            full_q.put((zeros, chunk, False))
-                        else:
-                            samples = zeros[0, :chunk]
-                            if whit is not None:
-                                samples = whit.feed(samples)
-                            out = dech.feed(samples) if len(samples) else samples
-                            if len(out):
-                                out.tofile(fh)
-                                counters["written"] += len(out)
-                        fed += chunk
-                        got_total += chunk
-                        gap -= chunk
-                elif gap < 0:
+                if gap < 0:
                     # Time ran backwards: a retune or a stream restart. Re-base
                     # rather than trying to remove samples already written.
                     t_zero = ts - fed / sr
+
+            if gap > 0:
+                gap = min(gap, wanted - fed, MAX_GAP_FILL)
+                gap_total += gap
+                # Where in the sweep, so a pattern is visible. Losses
+                # bunched at the start mean something else on the machine
+                # is busy then -- the console rendering the capture that
+                # just landed, say -- while losses spread evenly mean the
+                # link simply cannot hold the rate.
+                gap_marks.append((fed / sr, gap / sr))
+                while gap > 0:
+                    chunk = min(gap, spb)
+                    zeros = np.zeros((1, chunk), dtype=np.complex64)
+                    if thread is not None:
+                        full_q.put((zeros, chunk, False))
+                    else:
+                        samples = zeros[0, :chunk]
+                        if whit is not None:
+                            samples = whit.feed(samples)
+                        out = dech.feed(samples) if len(samples) else samples
+                        if len(out):
+                            out.tofile(fh)
+                            counters["written"] += len(out)
+                    fed += chunk
+                    got_total += chunk
+                    gap -= chunk
 
             take = min(got, wanted - got_total)
             got_total += take
@@ -1287,9 +1488,6 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
                 whiten_thread.join()
             thread.join()
 
-    radio.streamer.issue_stream_cmd(
-        uhd.types.StreamCMD(uhd.types.StreamMode.stop_cont))
-
     # Drain before returning. Stopping tells the radio to stop sending; it does
     # not empty what is already in flight or sitting in the socket. Leave that
     # there and the next capture's first recv meets stale packets out of
@@ -1297,15 +1495,18 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
     # here: one good sounding, then every one after it timing out with no
     # samples at all.
     drained = 0
-    deadline = time.time() + 3.0
-    while time.time() < deadline:
-        try:
-            got = radio.streamer.recv(buf, radio.metadata, 0.1)
-        except Exception:
-            break
-        if got == 0:
-            break
-        drained += got
+    if not soapy:
+        radio.streamer.issue_stream_cmd(
+            uhd.types.StreamCMD(uhd.types.StreamMode.stop_cont))
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            try:
+                got = radio.streamer.recv(buf, radio.metadata, 0.1)
+            except Exception:
+                break
+            if got == 0:
+                break
+            drained += got
     if drained:
         result["drained"] = drained
 
@@ -1341,6 +1542,8 @@ def capture_one(radio, opts, cfg, sounder, t0, t1, dur, path, log, stop):
         result["bytes"] = os.path.getsize(result["path"])
     except OSError:
         result["bytes"] = 0
+    if timing_error is not None:
+        raise timing_error
     return result
 
 
@@ -1375,8 +1578,9 @@ def report(result, opts, sr, dec, log):
             % (drift, 1000.0 * drift / sr))
     if result.get("gap_samples", 0) > 0:
         lost_ms = 1000.0 * result["gap_samples"] / sr
-        log("  lost %d samples (%.1f ms) to overflow, zero-filled"
-            % (result["gap_samples"], lost_ms))
+        cause = "in timestamp gaps" if getattr(opts, "soapy", "") else "to overflow"
+        log("  lost %d samples (%.1f ms) %s, zero-filled"
+            % (result["gap_samples"], lost_ms, cause))
         marks = result.get("gap_marks") or []
         if len(marks) > 1:
             first, last = marks[0][0], marks[-1][0]
@@ -1824,8 +2028,9 @@ def lfs_header(cfg, sounder, t0, sr, dec, whiten, duration):
 def run_live(opts, cfg, sounders):
     import signal as signal_module
 
+    soapy = bool(getattr(opts, "soapy", ""))
     for sounder in sounders:
-        if sounder["cf"] == "auto":
+        if not soapy and sounder["cf"] == "auto":
             print("%s: cf='auto' requires HackRF." % sounder["name"])
             return 2
 
@@ -1836,6 +2041,11 @@ def run_live(opts, cfg, sounders):
     log = Logger(outroot)
 
     first = sounders[0]
+    if soapy:
+        initial = recording_windows(sounders, sr, opts.duration, log)
+        if not initial:
+            return 2
+        first, _, _ = next(retuned_windows(initial, sr, outroot, time.time()))
     log("sounder    %s%s"
         % (", ".join(s["name"] for s in sounders),
            "" if len(sounders) == 1 else "  (whichever is due first)"))
@@ -1849,15 +2059,17 @@ def run_live(opts, cfg, sounders):
     if opts.duration:
         log("  duration %g s requested for a test" % opts.duration)
 
-    radio = Radio(opts, cfg, float(first["cf"]))
+    radio = (SoapyRadio if soapy else Radio)(opts, cfg, float(first["cf"]))
     windows = recording_windows(sounders, radio.sr, opts.duration, log)
     if not windows:
         return 2
 
     publication = Publication(opts, cfg, outroot, log)
     publication.announce(radio.sr, dec, [s for s, _, _ in windows])
-    if not opts.no_gpsdo:
+    if not soapy and not opts.no_gpsdo:
         radio.discipline(log)
+        if getattr(opts, "gpsdo_offset_file", ""):
+            radio.offset(log)
     # Say it here rather than leave UHD's warning to be scrolled past. This has
     # caught the station twice: the limit is granted per session, so a sounder
     # started from a terminal that never had it runs without real-time
@@ -1865,7 +2077,7 @@ def run_live(opts, cfg, sounders):
     try:
         import resource
         soft, hard = resource.getrlimit(resource.RLIMIT_RTPRIO)
-        if hard == 0:
+        if hard == 0 and not soapy:
             log("  *** RLIMIT_RTPRIO is 0 in this shell, so UHD cannot raise")
             log("  *** its receive thread priority -- expect overflows. Fix it")
             log("  *** for this shell and anything it starts:")
@@ -1901,7 +2113,13 @@ def run_live(opts, cfg, sounders):
     after_slots = {}
 
     while not stop["now"]:
-        sounder, t0, t1, dur = pick_next(windows, after_slots=after_slots)
+        now = time.time()
+        current_windows = windows
+        if soapy:
+            radio.clock.refresh(log)
+            now = radio.clock.now()
+            current_windows = retuned_windows(windows, radio.sr, outroot, now)
+        sounder, t0, t1, dur = pick_next(current_windows, now=now, after_slots=after_slots)
         after_slots[sounder["name"]] = t0
         need = LFS_TOTAL + int((radio.sr / dec) * dur) * 8
 
@@ -1916,7 +2134,7 @@ def run_live(opts, cfg, sounders):
         log("%s at %s UTC (%s) -> %s/%s"
             % (sounder["name"],
                time.strftime("%Y-%m-%d %H:%M:%S", stamp),
-               countdown(t0, t1, time.time()), day, name))
+               countdown(t0, t1, now if soapy else time.time()), day, name))
         if t1 != t0:
             log("  recording starts %.3f s after the scheduled slot" % (t1 - t0))
         status(sounder["name"], "waiting", int(t1), int(t1 + dur))
@@ -1932,7 +2150,7 @@ def run_live(opts, cfg, sounders):
                 break
             # Sit out this window rather than spinning: the next one is a whole
             # repetition period away and nothing will have changed before then.
-            while time.time() < t1 + dur and not stop["now"]:
+            while (radio.clock.now() if soapy else time.time()) < t1 + dur and not stop["now"]:
                 time.sleep(1.0)
             continue
         skips = 0
@@ -1947,6 +2165,10 @@ def run_live(opts, cfg, sounders):
         try:
             result = capture_one(radio, opts, cfg, sounder, t0, t1, dur,
                                  os.path.join(outdir, name), log, stop)
+        except SoapyTimingError as exc:
+            log("  *** %s" % exc)
+            status(sounder["name"], "failed", 0, 0)
+            return 2
         except Exception as exc:
             # One bad sounding must not end an unattended run -- but it must
             # not be retried instantly either. pick_next returns the same t0
@@ -1969,7 +2191,7 @@ def run_live(opts, cfg, sounders):
             if limit and done >= limit:
                 break
             # Sit out the rest of this window rather than hammering it.
-            while time.time() < t1 + dur and not stop["now"]:
+            while (radio.clock.now() if soapy else time.time()) < t1 + dur and not stop["now"]:
                 time.sleep(1.0)
             continue
 
@@ -1977,7 +2199,7 @@ def run_live(opts, cfg, sounders):
             log("  stopped before the sounding began")
             break
 
-        rc = report(result, opts, sr, dec, log)
+        rc = report(result, opts, radio.sr if soapy else sr, dec, log)
 
         # The sidecar is what anything downstream actually reads, and there is
         # a whole repetition period of idle time to build it in. Doing it here
@@ -2006,11 +2228,15 @@ def run_live(opts, cfg, sounders):
             # tens of seconds, and every capture after it times out with no
             # samples at all until the guard stops the station. Three lost
             # soundings became a dead station overnight.
-            try:
-                radio.reset_stream(log)
-            except Exception as exc:
-                log("  *** could not rebuild the receive stream: %s" % exc)
+            if not soapy:
+                try:
+                    radio.reset_stream(log)
+                except Exception as exc:
+                    log("  *** could not rebuild the receive stream: %s" % exc)
             if failures >= 3:
+                if soapy:
+                    log("  *** %s produced three failed soundings in a row" % radio.label)
+                    return 2
                 log("")
                 log("*** three soundings in a row produced no data. Stopping.")
                 log("*** Whatever is wrong is not going to fix itself, and")
@@ -2321,8 +2547,9 @@ def run_hackrf(opts, cfg, sounders):
     The HackRF has no UHD driver, no PPS input and a 20 MS/s ceiling, so the
     USRP streaming loop is replaced wholesale: hackrf_transfer records a raw
     int8 IQ file, which is dechirped with the same Dechirper while it grows.
-    Time comes from this host's clock, or from an N210's GPSDO with
-    --time-from-usrp. The stream start is estimated from the growth of the
+    Time comes from the host, optionally corrected by the shared GPSDO
+    offset file, or directly from an N210's GPSDO with --time-from-usrp.
+    The stream start is estimated from the growth of the
     capture file (see stream_epoch), which leaves the constant part of the
     USB and write latency in the delay axis; on the station laptop that is a
     fraction of a millisecond.
@@ -2372,12 +2599,17 @@ def run_hackrf(opts, cfg, sounders):
         % (opts.hackrf_gain, opts.hackrf_vga,
            "on" if opts.hackrf_amp else "off"))
     utc = None
+    file_clock = None
     if getattr(opts, "time_from_usrp", ""):
         utc = UsrpTime(opts.time_from_usrp, log)
+    elif getattr(opts, "gpsdo_offset_file", ""):
+        file_clock = GpsdoFileClock(opts.gpsdo_offset_file)
     if utc is not None and utc.valid:
         log("  timing   UTC from the USRP GPSDO at %s; the HackRF is the"
             % opts.time_from_usrp)
         log("           receiver, and t0 is scheduled against real UTC")
+    elif file_clock is not None:
+        log("  timing   checking for a shared GPSDO offset at %s" % file_clock.path)
     else:
         log("  timing   host clock -- no GPSDO/PPS on a HackRF, so the delay")
         log("           axis is good to this host's clock (1 ms ~ 300 km)")
@@ -2386,6 +2618,8 @@ def run_hackrf(opts, cfg, sounders):
         log("  scratch  removed %s left by stopped runs" % ", ".join(stale))
 
     def now_utc():
+        if file_clock is not None:
+            return file_clock.now()
         return utc.now() if (utc is not None and utc.valid) else time.time()
 
     publication = Publication(opts, cfg, outroot, log)
@@ -2411,6 +2645,8 @@ def run_hackrf(opts, cfg, sounders):
     auto_band = any(s["cf"] == "auto" for s in sounders)
     after_slots = {}
     while not stop["now"]:
+        if file_clock is not None:
+            file_clock.refresh(log)
         if auto_band:
             now = now_utc()
             current = list(retuned_windows(windows, sr, outroot, now))
@@ -2453,7 +2689,12 @@ def run_hackrf(opts, cfg, sounders):
         # Start early and trim, rather than starting at t1 and living with the
         # ~0.6-0.8 s between process launch and the first captured sample.
         # The excess is discarded by sample count, so sample 0 lands on t1.
-        while now_utc() < t1 - lead and not stop["now"]:
+        while not stop["now"]:
+            if now_utc() >= t1 - lead:
+                if file_clock is not None:
+                    file_clock.refresh(log)
+                if now_utc() >= t1 - lead:
+                    break
             time.sleep(0.05)
         if stop["now"]:
             break
@@ -2853,6 +3094,17 @@ def main():
     ap.add_argument("--threads", type=int, default=1,
                     help="1 = dechirp on a worker thread (default), 0 = inline")
     ap.add_argument("--no-gpsdo", action="store_true")
+    ap.add_argument("--soapy", default="", metavar="DEVICE",
+                    help="receive through SoapySDR using a device with receive timestamps")
+    ap.add_argument("--sample-rate", type=float, metavar="HZ",
+                    help="override the configured live sample rate")
+    ap.add_argument("--center-frequency", type=float, metavar="HZ",
+                    help="override the configured live receiver center frequency")
+    ap.add_argument("--gain", type=float, metavar="DB", help="set the UHD or SoapySDR RX gain")
+    ap.add_argument("--antenna", default="", help="select the UHD or SoapySDR RX antenna")
+    ap.add_argument("--gpsdo-offset-file", default="", metavar="PATH",
+                    help="publish the live USRP GPSDO offset or read it for HackRF or SoapySDR")
+    ap.add_argument("--station-id", default="", help="override the receiving station name in capture products")
     ap.add_argument("--no-sidecar", dest="sidecar", action="store_false",
                     default=True,
                     help="do not write .lfp sidecars after each capture")
@@ -2899,6 +3151,11 @@ def main():
         return benchmark(opts)
     if opts.from_raw:
         return run_from_raw(opts)
+    if opts.soapy and (opts.hackrf or opts.time_from_usrp):
+        ap.error("--soapy cannot be combined with --hackrf or --time-from-usrp")
+    for value, flag in ((opts.sample_rate, "--sample-rate"), (opts.center_frequency, "--center-frequency")):
+        if value is not None and not 0 < value < math.inf:
+            ap.error("%s requires a positive finite value" % flag)
 
     if not os.path.exists(opts.config):
         print("no config at %s" % opts.config)
@@ -2923,9 +3180,25 @@ def main():
                   % (opts.station, ", ".join(s.get("name", "?") for s in sounders)))
             return 2
         sounders = matches
-    chosen = sounders[0]
     if opts.repair:
-        return repair_header(opts, cfg, chosen)
+        return repair_header(opts, cfg, sounders[0])
+    sample_rate = opts.sample_rate
+    if opts.soapy and (sample_rate is not None or opts.center_frequency is not None):
+        sounders = [dict(s, f0=s["cf"] - cfg["sample_rate"] / 2)
+                    if not s.get("f0") and s["cf"] != "auto" else s for s in sounders]
+    if sample_rate is not None:
+        cfg["sample_rate"] = sample_rate
+        cfg["if_rate"] = sample_rate / cfg["dec"]
+    if opts.center_frequency is not None:
+        sounders = [dict(s, cf=opts.center_frequency) for s in sounders]
+    if opts.station_id:
+        cfg["rx_station"] = dict(cfg.get("rx_station", {}), name=opts.station_id)
+    if opts.soapy:
+        try:
+            return run_live(opts, cfg, sounders)
+        except (RuntimeError, ValueError) as exc:
+            print("  *** %s" % exc, file=sys.stderr)
+            return 2
     use_hackrf = opts.hackrf or (opts.args or "").lower().startswith("hackrf")
     if use_hackrf:
         return run_hackrf(opts, cfg, sounders)
