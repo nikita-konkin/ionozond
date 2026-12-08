@@ -181,6 +181,32 @@ before every START with the receiver and radio address from its parameters
 dialog. polkit older than 0.106 cannot limit a grant to one unit, so on such a
 host the script installs no rule and says so.
 
+## Dual receiver stations
+
+`18-install-service.sh` also installs `ionozond-sounder@.service`. Every
+instance reads `/etc/default/ionozond` followed by
+`/etc/default/ionozond-<instance>`. Share `IONOZOND_CONFIG` for the schedule
+and set a separate `IONOZOND_ARCHIVE`, `IONOZOND_STATION_ID` and
+`SOUNDER_RECEIVER` in each instance file. Optional overrides are
+`SOUNDER_SAMPLE_RATE` and `SOUNDER_CENTER_FREQ` in Hz, `SOUNDER_GAIN` in dB,
+and `SOUNDER_ANTENNA`. Use `n210-gpsdo` for `@usrp` and
+`soapy-hackrf` or `soapy-lime` for the USB receiver. Use 10 MS/s for HTime
+and check the trigger and MCU clock jumpers against the
+[HTime wiring guide](https://github.com/fabriziop/hackrf-htime/blob/htime2/docs_htime/htime.md).
+Set `f0` to the actual transmitter sweep start in the shared schedule.
+
+The N210 instance publishes its GPSDO-minus-host offset to
+`/var/lib/ionozond/gpsdo-offset.json`. The USB instance uses the host NTP
+clock if the measurement is missing or over 15 minutes old. The timestamp
+source still has to be the Lime stream or the HTime trigger.
+
+On a dual receiver station, stop and disable `ionozond-sounder.service`
+before starting `ionozond-sounder@usrp`. Use `systemctl` to manage the
+instances. Configure each site agent with its own station ID and its
+corresponding instance as the target. The console's service controls and
+the default prune and NAS timers refer to the original unit or shared
+archive settings.
+
 ## UHD on Ubuntu 24.04
 
 ```bash

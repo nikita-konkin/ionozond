@@ -1,0 +1,30 @@
+[Unit]
+Description=ionozond chirp sounder (%i)
+Documentation=https://github.com/nikita-konkin/ionozond
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=IONOZOND_SERVICE=1
+Environment=IONOZOND_GPSDO_OFFSET_FILE=/var/lib/ionozond/gpsdo-offset.json
+EnvironmentFile=/etc/default/ionozond
+EnvironmentFile=/etc/default/ionozond-%i
+StateDirectory=ionozond
+StateDirectoryMode=0750
+ExecStartPre=/bin/sh -c 'case "$SOUNDER_RECEIVER" in n210|n210-gpsdo) until ping -c1 -W1 "$RADIO_ADDR" >/dev/null 2>&1; do sleep 2; done ;; esac'
+ExecStartPre=+/bin/sh -c 'case "$SOUNDER_RECEIVER" in n210|n210-gpsdo) ethtool -G "$IFACE" rx 4096 2>/dev/null || true ;; esac'
+ExecStart=/bin/bash tools/sounder.sh ${IONOZOND_CONFIG} ${IONOZOND_ARCHIVE}
+WorkingDirectory=/home/samsung/projects/ionozond
+User=samsung
+Group=samsung
+SupplementaryGroups=usrp
+LimitRTPRIO=99
+LimitMEMLOCK=infinity
+KillSignal=SIGTERM
+TimeoutStopSec=300
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

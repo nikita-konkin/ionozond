@@ -56,6 +56,7 @@ fi
 # console passes it in the environment of its own child, and to the service
 # through ~/.config/dsChirp/sounder.env, which the unit reads after
 # /etc/default/ionozond. Unset, the station's own settings stand.
+SOAPY_ARGS=()
 case "${SOUNDER_RECEIVER:-}" in
     '') ;;
     hackrf) SOUNDER_ARGS="--hackrf --hackrf-gain 24" ;;
@@ -63,6 +64,12 @@ case "${SOUNDER_RECEIVER:-}" in
     n210-gpsdo) SOUNDER_ARGS="" ;;
     hackrf-usrp-time)
         SOUNDER_ARGS="--hackrf --hackrf-gain 24 --time-from-usrp addr=${RADIO_ADDR:-192.168.10.2}" ;;
+    soapy-hackrf)
+        SOUNDER_ARGS=""
+        SOAPY_ARGS=(--soapy "${SOAPY_DEVICE:-driver=hackrf-htime}") ;;
+    soapy-lime)
+        SOUNDER_ARGS=""
+        SOAPY_ARGS=(--soapy "${SOAPY_DEVICE:-driver=lime}") ;;
     *)
         echo "*** SOUNDER_RECEIVER=${SOUNDER_RECEIVER} is not a receiver this script knows" >&2
         exit 2 ;;
@@ -89,6 +96,13 @@ ARCHIVE="${2:-}"
 
 ARGS=(--config "$CONFIG" --loop)
 [ -n "$ARCHIVE" ] && ARGS+=(--outdir "$ARCHIVE")
+ARGS+=("${SOAPY_ARGS[@]}")
+[ -n "${IONOZOND_GPSDO_OFFSET_FILE:-}" ] && ARGS+=(--gpsdo-offset-file "$IONOZOND_GPSDO_OFFSET_FILE")
+[ -n "${SOUNDER_SAMPLE_RATE:-}" ] && ARGS+=(--sample-rate "$SOUNDER_SAMPLE_RATE")
+[ -n "${SOUNDER_CENTER_FREQ:-}" ] && ARGS+=(--center-frequency "$SOUNDER_CENTER_FREQ")
+[ -n "${SOUNDER_GAIN:-}" ] && ARGS+=(--gain "$SOUNDER_GAIN")
+[ -n "${SOUNDER_ANTENNA:-}" ] && ARGS+=(--antenna "$SOUNDER_ANTENNA")
+[ -n "${IONOZOND_STATION_ID:-}" ] && ARGS+=(--station-id "$IONOZOND_STATION_ID")
 
 # Device arguments: the radio's address and, optionally, the frame size.
 #
@@ -108,7 +122,7 @@ ARGS=(--config "$CONFIG" --loop)
 # carries fine. UHD honours the request without checking the far end can, so
 # the only proof is a capture that completes. Find the largest size that works
 # with tools/host-setup/17-probe-frame-size.py, then set JUMBO to it.
-if [[ "${SOUNDER_ARGS:-}" != *"--args"* ]]; then
+if [[ ${#SOAPY_ARGS[@]} -eq 0 && "${SOUNDER_ARGS:-}" != *"--args"* ]]; then
     DEVARGS=""
     [ -n "${RADIO_ADDR:-}" ] && DEVARGS="addr=${RADIO_ADDR}"
 

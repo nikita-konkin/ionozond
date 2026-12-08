@@ -196,7 +196,7 @@ echo "--- 4. enabling ------------------------------------------------------"
 # only enabled when the archive exists to prune against -- deleting captures
 # with nothing but the lossy sidecar behind them is the one irreversible
 # mistake available here.
-for unit in ionozond-prune.service ionozond-prune.timer             ionozond-nas.service ionozond-nas.timer; do
+for unit in ionozond-sounder@.service ionozond-prune.service ionozond-prune.timer             ionozond-nas.service ionozond-nas.timer; do
     src="$(dirname "$UNIT_SRC")/$unit"
     if [ -f "$src" ]; then
         say "  installing $unit"
